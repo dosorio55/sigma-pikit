@@ -352,8 +352,11 @@ profile.
 (`extensions.md:2438`, `:2451`), so the picker comes for free. Returns
 `undefined` on Esc — the cancel path.
 
-- **`/profile`** → picker listing profiles, active one marked. Discoverable path.
-- **`/profile study`** → switches directly, no picker. The everyday path.
+- **`/profile`** → picker listing profiles, active one marked. Choosing a
+  different profile opens a second picker with **Keep current session**
+  highlighted above **Start a new session**. Esc cancels the switch.
+- **`/profile study`** or **`/profile study --keep`** → switches directly and
+  keeps the session, no picker.
 
 Notes:
 
@@ -379,19 +382,13 @@ rather than the profile.
 
 ## Session semantics
 
-**Switching profiles creates a new session. Mandatory.**
+**Switching profiles keeps the current session by default.** The replacement
+runtime acknowledges the switch on `session_start` before recording it. If that
+event never arrives, the command restores the previous profile's links and
+leaves the session stamps unchanged.
 
-`ctx.newSession({ parentSession, setup, withSession })` exists for exactly this,
-so it is cheap: write active profile → swap symlinks → `newSession()`.
-
-Why it cannot be optional: a transcript contains `tool_use` blocks referencing
-tools the new profile may not register. Feeding that history back with a changed
-tool list invites the model to call tools that no longer exist, and some
-providers are stricter than that. Beyond the mechanics, dragging code context
-into a study profile defeats the purpose.
-
-A profile switch always lands in a **blank** session. `newSession()` creates an
-empty one; it never resumes anything. Resume is a separate, user-initiated path.
+`/profile <name> --new` uses `ctx.newSession()` to rebind extensions and start
+with a blank transcript. Resume is a separate, user-initiated path.
 
 ### Stamping the profile onto a session
 
@@ -410,16 +407,17 @@ Custom entries do not participate in LLM context. Reading it back means parsing
 the target session's JSONL, since `session_before_switch` gives
 `event.targetSessionFile` — a path, not an object.
 
-Written only when the session has no stamp yet: `session_start` fires with
-reason `startup` for `pi -c` / `pi --resume` too, which reopen an *existing*
-session. Read the **last** stamp, not the first, so a session that has been
-reopened under another profile reports where it was actually last used.
+Stamp an unstamped session or append a stamp after switching profiles within
+the same session. Keep older stamps and use the **last** one for resume. Reading stamps
+at session start also tells us whether the session has used more than one
+profile. In that case, each turn gets a short system-prompt note naming the
+active profile and explaining that old tool calls are history. No transcript
+scan is needed during a turn.
 
 ### Resume across profiles
 
 Sessions stay **shared**, not profile-scoped. Resuming a session from another
-profile does not violate the new-session rule: you are not continuing the current
-conversation, you are leaving it for a different one. Ordering:
+profile switches to that session's last recorded profile. Ordering:
 
 ```
 pick a study session while code is active
@@ -428,8 +426,8 @@ pick a study session while code is active
   → open the study session
 ```
 
-By the time the transcript loads, the study profile's tools are registered.
-Transcript and tools match — nothing stale, no "at your own risk".
+The study profile's tools are loaded for the resumed session. If it has
+used multiple profiles, earlier tool calls can still refer to other profiles.
 
 **Correction to an earlier draft.** It claimed `/resume` would list the active
 profile only, with a `--all` flag. That is **not implementable**: `/resume` is
@@ -452,10 +450,11 @@ So the split is:
 
 The safety half is v1. The nicer picker is v2.
 
-Auto-switch is not extra machinery: it is the same primitive `/profile` uses,
-minus the final `newSession()` — the session being opened *is* the new session.
+Resume uses the same symlink swap as `/profile`; Pi loads the target session's
+runtime as part of opening it.
 
-- `/profile study` = swap + reload + newSession
+- `/profile study` = swap + reload in the same session
+- `/profile study --new` = swap + newSession (which reloads the runtime)
 - resume a study session = swap + reload + (resume opens it)
 
 Hooked on `session_before_switch`, which fires on `/resume`.

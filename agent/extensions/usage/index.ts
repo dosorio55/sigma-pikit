@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Loader } from "@earendil-works/pi-tui";
 import { accountIdFromToken, fetchUsage, formatUsage } from "./usage.ts";
 
 export default function usage(pi: ExtensionAPI): void {
@@ -11,8 +12,17 @@ export default function usage(pi: ExtensionAPI): void {
         ctx.ui.notify("A Codex usage request is already running.", "info");
         return;
       }
+      const interactive = ctx.mode === "tui";
       pending = true;
+
       try {
+        if (interactive) {
+          ctx.ui.setWidget("sigma-usage", (tui, theme) => {
+            const loader = new Loader(tui, (s) => theme.fg("accent", s), (s) => theme.fg("muted", s), "Checking Codex usage…");
+            return Object.assign(loader, { dispose: () => loader.stop() });
+          });
+        }
+
         let token: string | undefined;
         let authFailed = false;
         let unsupportedAuth = false;
@@ -58,6 +68,9 @@ export default function usage(pi: ExtensionAPI): void {
         ctx.ui.notify(error instanceof Error ? error.message : "Could not read Codex usage.", "error");
       } finally {
         pending = false;
+        if (interactive) {
+          ctx.ui.setWidget("sigma-usage", undefined);
+        }
       }
     },
   });

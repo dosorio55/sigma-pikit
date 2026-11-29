@@ -15,17 +15,24 @@ import {
 
 const DEFAULT_PROFILE = "code";
 const ENTRY_TYPE = "profiles";
+const RELOAD_KEY = Symbol.for("sigma.profiles.reload");
+
+type PendingReload = { sessionId: string; from: string; to: string; arrived: boolean };
+const reloadState = globalThis as typeof globalThis & { [RELOAD_KEY]?: PendingReload };
 const CREATE_ACTION = "＋ Create new profile";
 const DELETE_ACTION = "− Delete profile";
 const HELP_ACTION = "? Commands and help";
 const DISABLE_ACTION = "⚠ Disable profiles";
+const KEEP_SESSION = "Keep current session";
+const NEW_SESSION = "Start a new session";
 
 function showHelp(ctx: ExtensionContext): void {
   ctx.ui.notify(
     [
       "profiles commands:",
-      "/profile — choose a profile or action",
-      "/profile <name> — switch directly",
+      "/profile — pick a profile, then choose whether to keep this session",
+      "/profile <name> [--keep] — switch and keep this conversation",
+      "/profile <name> --new — switch and start a new session",
       "/profile new <name> — create an empty profile",
       "/profile new <name> --from <profile> — clone a profile",
       "/profile delete <name> — permanently delete an inactive profile",
@@ -77,20 +84,22 @@ async function runMigrations(ctx: ExtensionContext, manifest: Manifest, from: st
   return true;
 }
 
-/** The profile stamped on the *live* session, if any. Last one wins. */
-function sessionStamp(ctx: ExtensionContext): string | null {
-  let found: string | null = null;
-  for (const e of ctx.sessionManager.getEntries() as Array<{
-    type?: string; customType?: string; data?: { profile?: string };
-  }>) {
-    if (e.type === "custom" && e.customType === ENTRY_TYPE && e.data?.profile) {
-      found = e.data.profile;
+function sessionProfiles(ctx: ExtensionContext): { last: string | null; mixed: boolean } {
+  let last: string | null = null;
+  let mixed = false;
+  for (const entry of ctx.sessionManager.getEntries()) {
+    if (entry.type !== "custom" || entry.customType !== ENTRY_TYPE) continue;
+
+    const profile = (entry.data as { profile?: unknown } | undefined)?.profile;
+    if (typeof profile === "string" && profile) {
+      mixed ||= last !== null && last !== profile;
+      last = profile;
     }
   }
-  return found;
+  return { last, mixed };
 }
 
-/** Read the profile a session was created under, if it carries the stamp. */
+/** Read the last profile used by a saved session. */
 function stampedProfile(sessionFile: string): string | null {
   if (!existsSync(sessionFile)) return null;
   let found: string | null = null;
@@ -156,6 +165,8 @@ async function switchTo(
 }
 
 export default function profiles(pi: ExtensionAPI) {
+  let profileGuidance: string | undefined;
+
   pi.registerCommand("profile", {
     description: "Switch pi configuration profiles",
     handler: async (args: string, ctx: ExtensionCommandContext) => {
@@ -224,6 +235,14 @@ export default function profiles(pi: ExtensionAPI) {
           rest = [name];
         } else {
           verb = picked.split(/\s+/)[0];
+          if (verb !== current) {
+            const session = await ctx.ui.select(`Switch to "${verb}"`, [KEEP_SESSION, NEW_SESSION]);
+            if (!session) return;
+
+            if (session === NEW_SESSION) {
+              rest = ["--new"];
+            }
+          }
         }
       }
 
@@ -353,6 +372,25 @@ export default function profiles(pi: ExtensionAPI) {
         return;
       }
 
+      const [sessionFlag] = rest;
+      if (rest.length > 1 || (sessionFlag && sessionFlag !== "--keep" && sessionFlag !== "--new")) {
+        ctx.ui.notify("usage: /profile <name> [--keep | --new]", "error");
+        return;
+      }
+
+      const startNew = sessionFlag === "--new";
+
+      const target = verb;
+      const alreadyActive = target === current;
+      if (!startNew && !alreadyActive) {
+        await ctx.waitForIdle();
+      }
+
+      if (reloadState[RELOAD_KEY]) {
+        ctx.ui.notify("profiles: a profile switch is already reloading", "warning");
+        return;
+      }
+
       // A direct switch is also the first-use path, so preserve the existing
       // configuration as the default profile before moving away from it.
       if (listProfiles().length === 0) {
@@ -360,13 +398,11 @@ export default function profiles(pi: ExtensionAPI) {
         setActiveProfile(current);
       }
 
-      const target = verb;
-      const alreadyActive = target === current;
       const outcome = await switchTo(ctx, manifest, target);
       if (!outcome) return;
       const reconciled = outcome.changed;
 
-      if (alreadyActive) {
+      if (alreadyActive && !startNew) {
         // Reconciling can repoint links (a newly added manifest entry, or
         // recovery from a half-applied switch). If it did, the running session
         // is holding config it has not read.
@@ -378,16 +414,44 @@ export default function profiles(pi: ExtensionAPI) {
         return;
       }
 
-      // A new session is mandatory: the old transcript references tools the new
-      // profile may not register. newSession() also reloads and rebinds
-      // extensions, so no separate ctx.reload() is needed. The stamp is written
-      // by the session_start handler below, which fires for the new session.
+      if (!startNew) {
+        const pending = { sessionId: ctx.sessionManager.getSessionId(), from: current, to: target, arrived: false };
+        // Reload discards the old extension instance and its event subscriptions.
+        reloadState[RELOAD_KEY] = pending;
+
+        try {
+          await ctx.reload();
+        } finally {
+          delete reloadState[RELOAD_KEY];
+          if (!pending.arrived) {
+            const conflict = claim(current);
+            if (conflict) {
+              throw new Error(
+                `profiles: reload did not start under "${target}" and pi (pid ${conflict.pid}) ` +
+                `blocked restoring "${current}" — run /reload before continuing`,
+              );
+            }
+
+            applyProfile(manifest, current);
+            setActiveProfile(current);
+          }
+        }
+
+        if (!pending.arrived) {
+          throw new Error(
+            `profiles: reload did not start under "${target}" — restored "${current}"; run /reload before continuing`,
+          );
+        }
+        return;
+      }
+
+      // newSession() reloads and rebinds extensions and starts a clean transcript.
       const { cancelled } = await ctx.newSession();
       if (cancelled) {
         // Another extension vetoed the new session. Leaving the config swapped
-        // under the old transcript is the one state this design forbids, so roll
-        // back — and say so plainly if the rollback itself cannot land.
-        if (await switchTo(ctx, manifest, current)) {
+        // under the old transcript without a reload would leave the runtime
+        // out of sync, so roll back.
+        if (alreadyActive || await switchTo(ctx, manifest, current)) {
           ctx.ui.notify(`profiles: session change cancelled — stayed on "${current}"`, "warning");
         } else {
           ctx.ui.notify(
@@ -400,7 +464,8 @@ export default function profiles(pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_start", (_event: { reason?: string }, ctx: ExtensionContext) => {
+  pi.on("session_start", (event, ctx) => {
+    profileGuidance = undefined;
     const current = activeProfile();
     if (!current) return; // plugin unused, nothing to do
 
@@ -416,30 +481,45 @@ export default function profiles(pi: ExtensionAPI) {
       return;
     }
 
-    // The session's own stamp is the only state that survives here: pi calls the
-    // extension factory afresh on every runtime construction, so module and
-    // closure variables reset on reload, /new, /resume and /fork alike.
-    const stamp = sessionStamp(ctx);
+    const { last, mixed } = sessionProfiles(ctx);
+    const pending = reloadState[RELOAD_KEY];
+    const kept = event.reason === "reload" && pending?.to === current && pending.sessionId === ctx.sessionManager.getSessionId()
+      ? pending : undefined;
 
-    if (stamp === null) {
+    if (last === null && kept) {
+      pi.appendEntry(ENTRY_TYPE, { profile: kept.from });
+    }
+    if (last === null || (kept && last !== current)) {
       pi.appendEntry(ENTRY_TYPE, { profile: current });
-      return;
+    }
+    if (mixed || (kept && (last ?? kept.from) !== current)) {
+      profileGuidance = `The active profile is "${current}". Earlier messages may contain tool calls from another profile. Treat them as history and use only the tools available now.`;
     }
 
     // A stamp that disagrees with the active profile means this transcript was
     // written under a different config — either another instance switched, or
     // `pi -c` / `pi --resume` reopened it, neither of which emits
     // session_before_switch. Warn only: swapping config mid-startup is worse.
-    if (stamp !== current) {
+    if (last !== null && last !== current && !kept) {
       // Only suggest switching to a profile that still exists — the resume path
       // already warns when it does not, and telling the user to switch to a
       // deleted profile is worse than saying nothing.
-      const hint = listProfiles().includes(stamp) ? ` /profile ${stamp} to switch.` : "";
+      const hint = listProfiles().includes(last) ? ` /profile ${last} to switch.` : "";
       ctx.ui.notify(
-        `profiles: this session belongs to "${stamp}" but "${current}" is active — ` +
+        `profiles: this session last used "${last}" but "${current}" is active — ` +
           `tools may not match.${hint}`,
         "warning",
       );
+    }
+
+    if (kept) {
+      kept.arrived = true;
+    }
+  });
+
+  pi.on("before_agent_start", (event) => {
+    if (profileGuidance) {
+      return { systemPrompt: `${event.systemPrompt}\n\n${profileGuidance}` };
     }
   });
 
@@ -461,7 +541,7 @@ export default function profiles(pi: ExtensionAPI) {
     // permanently unopenable — warn and let it through under the current one.
     if (!listProfiles().includes(wanted)) {
       ctx.ui.notify(
-        `profiles: this session belongs to "${wanted}", which no longer exists — ` +
+        `profiles: this session last used "${wanted}", which no longer exists — ` +
           `opening it under "${current}"`,
         "warning",
       );

@@ -48,7 +48,8 @@ credits are consumed.
 
 Requests time out after ten seconds and refuse redirects so credentials cannot
 be forwarded to another host. Errors are displayed without response bodies or
-tokens. Results are notifications, not model-context messages.
+tokens. In the terminal, a spinner is shown only while the check is pending.
+Results are notifications, not model-context messages.
 
 ```bash
 pi -ne -e ./agent/extensions/usage/index.ts
@@ -154,7 +155,7 @@ handling. The extension uses pi's public model registry and `setModel()` API.
 timer, watcher or connection running. The small favorites and optional price files
 are read on demand when the picker opens; models come from pi's catalogue already
 held in memory.
-| `profiles` | Several pi configurations in one install, switched with `/profile`. Swaps symlinks in `~/.pi/agent` so other plugins read a different `mcp.json`, `agents/`, `skills/`, `prompts/` and `AGENTS.md`, then starts a new session. | none — a few path operations per switch, no watchers |
+| `profiles` | Several pi configurations in one install, switched with `/profile`. Swaps symlinks in `~/.pi/agent` so other plugins read a different `mcp.json`, `agents/`, `skills/`, `prompts/` and `AGENTS.md`, then reloads the current session. | none — a few path operations per switch, no watchers |
 
 The `◆ <name>` segment appears only when `profiles` is in use — `footer` reads
 `~/.pi/agent/profiles/active` directly rather than importing from `profiles/`, so
@@ -163,8 +164,10 @@ the two stay separately installable and neither needs the other.
 ### `profiles`
 
 ```bash
-/profile                      # pick from a list
-/profile study                # switch directly
+/profile                      # pick a profile, then choose the session behavior
+/profile study                # switch and keep this conversation (default)
+/profile study --keep         # explicitly keep this conversation
+/profile study --new          # switch and start a new session
 /profile new study            # create an empty profile
 /profile new study --from code  # create it as a copy
 /profile delete study         # permanently delete an inactive profile
@@ -221,10 +224,15 @@ It refuses to delete the active profile or one held by another live Pi instance,
 and requires typing the profile name exactly before removing it. No restart is
 needed; the profile list is read on each command.
 
-Switching always starts a new session: the old transcript references tools the
-new profile may not register. Running `/profile <current>` does not no-op — it
-re-checks the symlinks and adopts any newly listed path, which is how you install
-a new plugin's config into the profile.
+After you pick a different profile, **Keep current session** is selected by
+default, with **Start a new session** just below it. Direct switches keep the
+conversation unless you pass `--new`. `/resume` uses the last profile
+recorded for that session. Once a session has used multiple profiles, the agent
+is reminded each turn that older tool calls are history, not a list of
+available tools.
+
+Running `/profile <current>` re-checks the symlinks and adopts any newly listed
+path, which is how you install a new plugin's config into the profile.
 
 Files already in `~/.pi/agent` are moved into the active profile and symlinked
 back, after asking. **Your own symlinks are preserved**: a path like
