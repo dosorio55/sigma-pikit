@@ -12,13 +12,18 @@ test("handles missing auth, concurrent requests and auth failures without leakin
   } as unknown as ExtensionAPI);
   const messages: string[] = [];
   let resolveAuth!: (value: undefined) => void;
+  const widgets: Array<"show" | "clear"> = [];
   const ctx = {
+    mode: "tui",
     modelRegistry: {
       getProviderAuth: (provider: string) => provider === "openai"
         ? new Promise<undefined>((resolve) => { resolveAuth = resolve; })
         : Promise.resolve(undefined),
     },
-    ui: { notify(message: string) { messages.push(message); } },
+    ui: {
+      notify(message: string) { messages.push(message); },
+      setWidget(_key: string, content: unknown) { widgets.push(content ? "show" : "clear"); },
+    },
   } as unknown as ExtensionCommandContext;
   const fetchMock = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("No request should be made without credentials");
@@ -26,14 +31,17 @@ test("handles missing auth, concurrent requests and auth failures without leakin
   const pending = handler("", ctx);
   await handler("", ctx);
   assert.match(messages[0], /already running/);
+  assert.deepEqual(widgets, ["show"]);
   resolveAuth(undefined);
   await pending;
   assert.match(messages[1], /Use \/login/);
+  assert.deepEqual(widgets, ["show", "clear"]);
   assert.equal(fetchMock.mock.callCount(), 0);
 
   ctx.modelRegistry.getProviderAuth = async () => { throw new Error("secret-auth-detail"); };
   await handler("", ctx);
   assert.match(messages[2], /Could not resolve Codex authentication/);
+  assert.deepEqual(widgets, ["show", "clear", "show", "clear"]);
   assert.doesNotMatch(messages.join("\n"), /secret-auth-detail/);
 
   ctx.modelRegistry.getProviderAuth = async () => undefined;
