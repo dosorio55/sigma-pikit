@@ -1,15 +1,14 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CustomEditor,
   type ExtensionAPI,
-  type ExtensionCommandContext,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { matchesKey } from "@earendil-works/pi-tui";
+import { Loader, matchesKey } from "@earendil-works/pi-tui";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // wsl-clipboard-image — pega imágenes del portapapeles de Windows en el prompt.
@@ -73,26 +72,23 @@ const CLIPBOARD_PS = [
   "exit 2",
 ].join("; ");
 
-function readWindowsClipboardImagePng(): Buffer | null {
-  try {
-    const result = spawnSync(
+function readWindowsClipboardImagePng(): Promise<Buffer | null> {
+  return new Promise((resolve, reject) => {
+    execFile(
       "powershell.exe",
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command", CLIPBOARD_PS],
       { encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error?.code === 2) {
+          resolve(null);
+        } else if (error) {
+          reject(error);
+        } else {
+          resolve(Buffer.from(stdout.trim(), "base64"));
+        }
+      },
     );
-    if (result.status !== 0) return null;
-    const base64 = (result.stdout ?? "").trim();
-    if (!base64) return null;
-    return Buffer.from(base64, "base64");
-  } catch {
-    return null;
-  }
-}
-
-function writeTempImage(bytes: Buffer): string {
-  const filePath = join(tmpdir(), `pi-wsl-clipboard-${randomUUID()}.png`);
-  writeFileSync(filePath, bytes);
-  return filePath;
+  });
 }
 
 function replaceImagePlaceholders(text: string, placeholders: Map<string, string>): string {
@@ -101,33 +97,6 @@ function replaceImagePlaceholders(text: string, placeholders: Map<string, string
     next = next.split(placeholder).join(filePath);
   }
   return next;
-}
-
-async function pasteWindowsClipboardImage(
-  ctx: ExtensionContext | ExtensionCommandContext,
-  placeholders: Map<string, string>,
-  nextImageNumber: { value: number },
-  options?: { notifyOnEmpty?: boolean; notifyOnSuccess?: boolean },
-): Promise<boolean> {
-  if (!isWsl()) return false;
-
-  const bytes = readWindowsClipboardImagePng();
-  if (!bytes || bytes.length === 0) {
-    if (options?.notifyOnEmpty) {
-      ctx.ui.notify("No hay imagen en el portapapeles de Windows", "warning");
-    }
-    return false;
-  }
-
-  const filePath = writeTempImage(bytes);
-  const placeholder = `[Image #${nextImageNumber.value++}]`;
-  placeholders.set(placeholder, filePath);
-  ctx.ui.pasteToEditor(placeholder);
-
-  if (options?.notifyOnSuccess) {
-    ctx.ui.notify(`Pegado ${placeholder}`, "info");
-  }
-  return true;
 }
 
 // Editor que intercepta Alt+V para disparar el pegado antes que el editor base.
@@ -157,16 +126,51 @@ export default function wslClipboardImage(pi: ExtensionAPI) {
   if (!isWsl()) return;
 
   const placeholders = new Map<string, string>();
-  const nextImageNumber = { value: 1 };
+  let nextImageNumber = 1;
+  let pending = false;
+
+  async function pasteWindowsClipboardImage(ctx: ExtensionContext, notifyOnSuccess = false): Promise<void> {
+    if (pending) return;
+
+    const widgetKey = "sigma-wsl-clipboard-image";
+    pending = true;
+
+    try {
+      if (ctx.mode === "tui") {
+        ctx.ui.setWidget(widgetKey, (tui, theme) => {
+          const loader = new Loader(tui, (s) => theme.fg("accent", s), (s) => theme.fg("muted", s), "Reading Windows clipboard…");
+          return Object.assign(loader, { dispose: () => loader.stop() });
+        });
+      }
+
+      const bytes = await readWindowsClipboardImagePng();
+      if (!bytes?.length) {
+        ctx.ui.notify("No hay imagen en el portapapeles de Windows", "warning");
+        return;
+      }
+
+      const filePath = join(tmpdir(), `pi-wsl-clipboard-${randomUUID()}.png`);
+      await writeFile(filePath, bytes);
+
+      const placeholder = `[Image #${nextImageNumber++}]`;
+      placeholders.set(placeholder, filePath);
+      ctx.ui.pasteToEditor(placeholder);
+      if (notifyOnSuccess) {
+        ctx.ui.notify(`Pegado ${placeholder}`, "info");
+      }
+    } catch {
+      ctx.ui.notify("Could not paste an image from the Windows clipboard.", "error");
+    } finally {
+      pending = false;
+      if (ctx.mode === "tui") {
+        ctx.ui.setWidget(widgetKey, undefined);
+      }
+    }
+  }
 
   pi.registerCommand("wsl-paste-image", {
     description: "Pegar una imagen del portapapeles de Windows en el editor",
-    handler: async (_args, ctx) => {
-      await pasteWindowsClipboardImage(ctx, placeholders, nextImageNumber, {
-        notifyOnEmpty: true,
-        notifyOnSuccess: true,
-      });
-    },
+    handler: (_args, ctx) => pasteWindowsClipboardImage(ctx, true),
   });
 
   // Al enviar, sustituye los "[Image #n]" por las rutas reales y reinicia la
@@ -175,7 +179,7 @@ export default function wslClipboardImage(pi: ExtensionAPI) {
     const transformed = replaceImagePlaceholders(event.text, placeholders);
     if (placeholders.size > 0) {
       placeholders.clear();
-      nextImageNumber.value = 1;
+      nextImageNumber = 1;
     }
     if (transformed === event.text) return { action: "continue" };
     return { action: "transform", text: transformed };
@@ -183,9 +187,7 @@ export default function wslClipboardImage(pi: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     ctx.ui.setEditorComponent((tui, theme, keybindings) =>
-      new WslClipboardEditor(tui, theme, keybindings, async () => {
-        await pasteWindowsClipboardImage(ctx, placeholders, nextImageNumber, { notifyOnEmpty: true });
-      }),
+      new WslClipboardEditor(tui, theme, keybindings, () => pasteWindowsClipboardImage(ctx)),
     );
   });
 }
