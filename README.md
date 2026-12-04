@@ -9,11 +9,25 @@ The sum of my pieces, kept separate so I can install and change only what I want
 |-----------|--------------|-----------|
 | `hello`   | The "hello world": draws a one-line footer. A base for learning. | none |
 | `footer`  | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. | none |
-| `wsl-clipboard-image` | Pastes images from the Windows clipboard into the prompt with `Alt+V` (or the `wsl-paste-image` command). Reads the native clipboard via `powershell.exe` and tries several formats (PNG, file, bitmap), so it also works with `Win+V` history. WSL only. | none — `powershell.exe` only runs on demand |
+| `wsl-clipboard-image` | Pastes images from the Windows clipboard into the prompt with `Alt+V` (or the `wsl-paste-image` command) and shows a spinner while loading. Reads the native clipboard via `powershell.exe` and tries several formats (PNG, file, bitmap), so it also works with `Win+V` history. WSL only. | none — `powershell.exe` and the spinner only run during a paste |
 | `context` | `/context`: what is filling the context window, itemised — system prompt, skills, context files and tool schemas grouped by MCP server or extension, with the compaction point marked. | none — computed when you run the command |
 | `model-favorites` | Adds `/models` and `Alt+M` for a searchable, price-aware model picker where `Ctrl+F` toggles favorites and favorites rank first. | none — model metadata and configuration files are read only when the picker opens |
 | `handoff` | `/handoff [focus]` creates a compact continuation prompt in a new session, then either switches to it or saves it for later. | none — one model request and session write when invoked |
 | `usage` | `/usage`: remaining Codex allowance, reset times, credit balance and reset-credit expiry details. | none — one or two HTTP requests only when invoked |
+| `undo-send` | Gives `Esc` a short window to recover a plain-text prompt before it is sent. | none — timer and key listener only while a prompt is pending |
+
+### `undo-send`
+
+In Pi's terminal editor, plain-text prompts wait one second before sending.
+Press `Esc` while the hint is visible to return the prompt to the editor without
+adding it to the conversation. Slash commands, image prompts, and Pi's busy
+message queue are unchanged.
+
+Set `PI_UNDO_SEND_MS=1500` before starting Pi to change the delay, or set it to `0`
+to disable the extension.
+
+**Idle cost: none.** Only Pi input and shutdown hooks are registered. The timer
+and terminal key listener exist only during the undo window.
 
 ### `usage`
 
