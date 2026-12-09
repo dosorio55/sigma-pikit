@@ -32,5 +32,12 @@
     "@earendil-works/pi-tui": "^0.81.1",
     "@types/node": "^25.6.2",
     "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "@shikijs/core": "^4.6.1",
+    "@shikijs/engine-javascript": "^4.6.1",
+    "@shikijs/langs": "^4.6.1",
+    "@shikijs/themes": "^4.6.1",
+    "parse5": "^8.1.1"
   }
 }

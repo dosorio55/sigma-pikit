@@ -14,20 +14,45 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | `model-favorites` | Adds `/models` and `Alt+M` for a searchable, price-aware model picker where `Ctrl+F` toggles favorites and favorites rank first. | none — model metadata and configuration files are read only when the picker opens |
 | `handoff` | `/handoff [focus]` creates a compact continuation prompt in a new session, then either switches to it or saves it for later. | none — one model request and session write when invoked |
 | `usage` | `/usage`: remaining Codex allowance, reset times, credit balance and reset-credit expiry details. | none — one or two HTTP requests only when invoked |
-| `undo-send` | Gives `Esc` a short window to recover a plain-text prompt before it is sent. | none — timer and key listener only while a prompt is pending |
+| `undo-send` | Sends immediately; `Esc` cancels a plain-text turn before reply text or a committed tool call and returns the prompt to the editor. | none — terminal listener only while recovery is available or in progress |
+| `visual-explainer-shiki` | Highlights TypeScript and TSX excerpts before a Visual Explainer render in Pi. | one filtered `tool_call` listener; Shiki loads on demand |
+
+### `visual-explainer-shiki`
+
+Load this extension alongside Visual Explainer. Write plain, HTML-escaped excerpts as
+`<pre><code class="language-ts">…</code></pre>` or use `language-tsx` for TSX.
+Call `visual_explainer` with `action: render` and `path` as usual. The hook updates
+only the marked block contents in the `.src.html` before Visual Explainer reads it,
+so the normal visual checks see the result. Unmarked code, inline code and blocks
+that already contain markup are left as-is. To revise a highlighted excerpt,
+replace its `<code>` contents with plain, escaped text. CLI renders do not trigger this hook.
+
+To try it locally with Visual Explainer already loaded, run `npm ci` in Sigma,
+then run `pi -e /path/to/sigma/agent/extensions/visual-explainer-shiki/index.ts`.
+The extension does not need its own settings.
+
+**Idle cost:** one filtered Pi listener; no timers, watchers, resident processes,
+or connections. The highlighter is created only for eligible excerpts and disposed
+after each render; imported modules remain cached after first use.
 
 ### `undo-send`
 
-In Pi's terminal editor, plain-text prompts wait one second before sending.
-Press `Esc` while the hint is visible to return the prompt to the editor without
-adding it to the conversation. Slash commands, image prompts, and Pi's busy
-message queue are unchanged.
+Requires Pi 1.8 or newer. Plain-text prompts in the terminal are sent immediately.
+Press `Esc` while the hint is visible to interrupt the turn, remove it from the
+active conversation, and restore the original prompt before any new draft. The
+first nonblank reply text or committed tool call closes the window; reasoning
+alone does not. Outside the window, `Esc` behaves as usual. Slash commands, image
+prompts, blocking extension dialogs, and Pi's busy message queue are unchanged.
 
-Set `PI_UNDO_SEND_MS=1500` before starting Pi to change the delay, or set it to `0`
-to disable the extension.
+If the branch changes during cancellation, the extension won't rewind over
+unrelated entries. The cancelled turn remains in the session tree, and
+cancellation cannot recall a request the provider already received.
+`PI_UNDO_SEND_MS=0` still disables the extension; other values no longer configure
+a delay.
 
-**Idle cost: none.** Only Pi input and shutdown hooks are registered. The timer
-and terminal key listener exist only during the undo window.
+**Idle cost: none.** Only Pi event hooks and an internal command are registered.
+The terminal listener exists only while recovery is available or in progress.
+There are no timers, watchers, processes, or connections.
 
 ### `usage`
 
