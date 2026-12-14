@@ -1,3 +1,5 @@
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, Theme, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { TUI } from "@earendil-works/pi-tui";
@@ -5,6 +7,7 @@ import { visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 
 import { formatTokens, formatCost } from "./format.js";
 import { activeProfile } from "./profile.js";
+import { readFooterStyle, writeFooterStyle, type FooterStyle } from "./style.js";
 
 interface Part {
   text: string;
@@ -192,37 +195,85 @@ function buildMainLine(
   return compose(width, buildParts(pi, ctx, theme, branch, profile));
 }
 
-export default function footer(pi: ExtensionAPI) {
-  let currentCtx: ExtensionContext | null = null;
-  // El perfil solo cambia con un swap, y un swap siempre acaba en sesión nueva o
-  // en reload; los dos vuelven a disparar `session_start`. Así que leerlo aquí
-  // basta para que nunca esté obsoleto, y `render` —que corre en cada pulsación—
-  // no toca el disco.
-  let currentProfile: string | null = null;
+function buildClaudeFooter(pi: ExtensionAPI, ctx: ExtensionContext, theme: Theme, branch: string | null, width: number): string[] {
+  const available = Math.max(0, width - MARGIN_L - MARGIN_R);
+  if (!available) return [];
 
-  pi.on("session_start", async (_event: unknown, ctx: ExtensionContext) => {
-    currentCtx = ctx;
-    currentProfile = activeProfile();
+  const pad = " ".repeat(MARGIN_L);
+  const marker = theme.fg("dim", " π");
+  const path = truncateToWidth(formatPath(ctx.cwd), Math.max(0, available - visibleWidth(marker)));
+  const model = ctx.model?.id === "gpt-6.2-sol" ? "Opus 5.5" : ctx.model?.name ?? ctx.model?.id ?? "no-model";
+  const left = theme.fg("accent", `✶ ${model}`) + (branch ? `  ${theme.fg("success", branch)}` : "");
+  const { input, output, cost } = collectUsage(ctx);
+  const level = pi.getThinkingLevel();
+  const right = [
+    theme.fg("muted", `↑${formatTokens(input)} ↓${formatTokens(output)}`),
+    theme.fg(thinkingColor(level), level.toUpperCase()),
+    theme.fg("muted", `$${formatCost(cost)}`),
+  ].join("  ");
+
+  const gap = available - visibleWidth(left) - visibleWidth(right);
+  const lines = [theme.fg("dim", "─".repeat(width)), pad + truncateToWidth(theme.fg("dim", path) + marker, available)];
+  if (gap >= 2) {
+    return [...lines, pad + left + " ".repeat(gap) + right];
+  }
+
+  return [...lines, pad + truncateToWidth(left, available), pad + truncateToWidth(right, available)];
+}
+
+export default function claudeMode(pi: ExtensionAPI) {
+  let profile: string | null = null;
+  const stylePath = () => join(getAgentDir(), "footer-style");
+
+  function setFooter(ctx: ExtensionContext, style: FooterStyle) {
+    ctx.ui.setFooter((tui: TUI, theme: Theme, footerData: ReadonlyFooterDataProvider) => ({
+      dispose: footerData.onBranchChange(() => tui.requestRender()),
+      invalidate() {},
+      render(width: number): string[] {
+        const branch = footerData.getGitBranch();
+        try {
+          if (style === "claude") {
+            return buildClaudeFooter(pi, ctx, theme, branch, width);
+          }
+
+          return [buildPathLine(ctx, theme, width), buildMainLine(pi, ctx, theme, branch, profile, width)];
+        } catch {
+          return [];
+        }
+      },
+    }));
+  }
+
+  pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
 
-    ctx.ui.setFooter((tui: TUI, theme: Theme, footerData: ReadonlyFooterDataProvider) => {
-      const unsub = footerData.onBranchChange(() => tui.requestRender());
+    profile = activeProfile();
+    setFooter(ctx, readFooterStyle(stylePath()));
+  });
 
-      return {
-        dispose: unsub,
-        invalidate() {},
-        render(width: number): string[] {
-          if (!currentCtx) return [];
-          const branch = footerData.getGitBranch();
-          try {
-            const pathLine = buildPathLine(currentCtx, theme, width);
-            const mainLine = buildMainLine(pi, currentCtx, theme, branch, currentProfile, width);
-            return [pathLine, mainLine];
-          } catch {
-            return [];
-          }
-        },
-      };
-    });
+  pi.registerCommand("claude-mode", {
+    description: "Claude Mode: apply the saved footer mode, or set it with on or off",
+    handler: async (args, ctx) => {
+      if (!ctx.hasUI) return;
+
+      const choice = args.trim();
+      if (choice !== "" && choice !== "on" && choice !== "off") {
+        ctx.ui.notify("Usage: /claude-mode [on|off]", "warning");
+        return;
+      }
+
+      try {
+        const path = stylePath();
+        const style = choice === "on" ? "claude" : choice === "off" ? "native" : readFooterStyle(path);
+        if (choice) {
+          writeFooterStyle(path, style);
+        }
+
+        setFooter(ctx, style);
+        ctx.ui.notify(style === "claude" ? "Claude Mode on" : "Claude Mode off", "info");
+      } catch {
+        ctx.ui.notify("Could not save Claude Mode", "error");
+      }
+    },
   });
 }
