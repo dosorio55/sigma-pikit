@@ -70,6 +70,20 @@ function formatPath(cwd: string): string {
   return home && cwd.startsWith(home) ? "~" + cwd.slice(home.length) : cwd;
 }
 
+const claudeAliases = new Map([
+  ["luna", "Haiku"],
+  ["terra", "Sonnet"],
+  ["sol", "Opus 5.5"],
+]);
+
+function footerModelName(model: ExtensionContext["model"], style: FooterStyle): string {
+  const name = model?.name ?? model?.id ?? "no-model";
+  if (style !== "claude") return name;
+
+  const family = /^gpt-6(?:\.\d+)?-(luna|terra|sol)$/.exec(model?.id ?? "")?.[1];
+  return family ? claudeAliases.get(family) ?? name : name;
+}
+
 /**
  * Reúne todas las partes de la línea principal (todo menos la ruta), cada una
  * con su prioridad de eliminación cuando falta espacio.
@@ -80,11 +94,12 @@ function buildParts(
   theme: Theme,
   branch: string | null,
   profile: string | null,
+  style: FooterStyle,
 ): Part[] {
   const dim = (t: string) => theme.fg("dim", t);
   const parts: Part[] = [];
 
-  const modelName = ctx.model?.name ?? ctx.model?.id ?? "no-model";
+  const modelName = footerModelName(ctx.model, style);
   let model = theme.fg("accent", "π ") + modelName;
   if (ctx.model?.provider) model += " " + dim(`(${ctx.model.provider})`);
   parts.push({ text: model, side: "l", drop: 0 });
@@ -191,34 +206,9 @@ function buildMainLine(
   branch: string | null,
   profile: string | null,
   width: number,
+  style: FooterStyle,
 ): string {
-  return compose(width, buildParts(pi, ctx, theme, branch, profile));
-}
-
-function buildClaudeFooter(pi: ExtensionAPI, ctx: ExtensionContext, theme: Theme, branch: string | null, width: number): string[] {
-  const available = Math.max(0, width - MARGIN_L - MARGIN_R);
-  if (!available) return [];
-
-  const pad = " ".repeat(MARGIN_L);
-  const marker = theme.fg("dim", " π");
-  const path = truncateToWidth(formatPath(ctx.cwd), Math.max(0, available - visibleWidth(marker)));
-  const model = ctx.model?.id === "gpt-6.2-sol" ? "Opus 5.5" : ctx.model?.name ?? ctx.model?.id ?? "no-model";
-  const left = theme.fg("accent", `✶ ${model}`) + (branch ? `  ${theme.fg("success", branch)}` : "");
-  const { input, output, cost } = collectUsage(ctx);
-  const level = pi.getThinkingLevel();
-  const right = [
-    theme.fg("muted", `↑${formatTokens(input)} ↓${formatTokens(output)}`),
-    theme.fg(thinkingColor(level), level.toUpperCase()),
-    theme.fg("muted", `$${formatCost(cost)}`),
-  ].join("  ");
-
-  const gap = available - visibleWidth(left) - visibleWidth(right);
-  const lines = [theme.fg("dim", "─".repeat(width)), pad + truncateToWidth(theme.fg("dim", path) + marker, available)];
-  if (gap >= 2) {
-    return [...lines, pad + left + " ".repeat(gap) + right];
-  }
-
-  return [...lines, pad + truncateToWidth(left, available), pad + truncateToWidth(right, available)];
+  return compose(width, buildParts(pi, ctx, theme, branch, profile, style));
 }
 
 export default function claudeMode(pi: ExtensionAPI) {
@@ -232,11 +222,7 @@ export default function claudeMode(pi: ExtensionAPI) {
       render(width: number): string[] {
         const branch = footerData.getGitBranch();
         try {
-          if (style === "claude") {
-            return buildClaudeFooter(pi, ctx, theme, branch, width);
-          }
-
-          return [buildPathLine(ctx, theme, width), buildMainLine(pi, ctx, theme, branch, profile, width)];
+          return [buildPathLine(ctx, theme, width), buildMainLine(pi, ctx, theme, branch, profile, width, style)];
         } catch {
           return [];
         }

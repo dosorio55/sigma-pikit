@@ -8,7 +8,7 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | Extension | What it does | Idle cost |
 |-----------|--------------|-----------|
 | `hello`   | The "hello world": draws a one-line footer. A base for learning. | none |
-| `claude-mode` | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. Optional Claude-style footer. | none — one preference read at session start |
+| `claude-mode` | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. Optional Claude model aliases. | none — one preference read at session start |
 | `wsl-clipboard-image` | Pastes images from the Windows clipboard into the prompt with `Alt+V` (or the `wsl-paste-image` command) and shows a spinner while loading. Reads the native clipboard via `powershell.exe` and tries several formats (PNG, file, bitmap), so it also works with `Win+V` history. WSL only. | none — `powershell.exe` and the spinner only run during a paste |
 | `context` | `/context`: what is filling the context window, itemised — system prompt, skills, context files and tool schemas grouped by MCP server or extension, with the compaction point marked. | none — computed when you run the command |
 | `model-favorites` | Adds `/models` and `Alt+M` for a searchable, price-aware model picker where `Ctrl+F` toggles favorites and favorites rank first. | none — model metadata and configuration files are read only when the picker opens |
@@ -202,13 +202,15 @@ the two stay separately installable and neither needs the other.
 
 ### `claude-mode`
 
-- `/claude-mode on` switches this session and saves Claude style for new Pi sessions.
-- `/claude-mode off` restores this extension's regular footer and saves that choice.
+- `/claude-mode on` enables model aliases here and saves the choice for new Pi sessions.
+- `/claude-mode off` restores the original model names and saves that choice.
 - `/claude-mode` applies the saved style to an already open Pi without changing the preference.
 
-In Claude Mode, GPT-6.2 Sol is labeled `Opus 5.5` in the footer only. The muted
-`π` beside the path identifies Pi; the theme, model selector and actual model
-are unchanged. Herdr's icons are controlled separately.
+In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
+Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
+keep their real names. Only the displayed name changes; the footer layout, `π`,
+usage, cost, provider, model selector and actual model stay the same. Herdr's
+icons are controlled separately.
 
 **Idle cost:** no added watchers, timers, background processes, signals or
 connections. Pi reads the preference from its agent directory at session start
