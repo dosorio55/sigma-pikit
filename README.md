@@ -208,9 +208,9 @@ the two stay separately installable and neither needs the other.
 
 In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
 Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
-keep their real names. Only the displayed name changes; the footer layout, `π`,
-usage, cost, provider, model selector and actual model stay the same. Herdr's
-icons are controlled separately.
+keep their real names. Claude Mode puts a muted `π` beside the path and hides the
+provider label. Usage, cost, the actual provider, and model selection do not
+change. Herdr's icons are controlled separately.
 
 **Idle cost:** no added watchers, timers, background processes, signals or
 connections. Pi reads the preference from its agent directory at session start

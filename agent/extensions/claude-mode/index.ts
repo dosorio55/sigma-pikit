@@ -100,8 +100,10 @@ function buildParts(
   const parts: Part[] = [];
 
   const modelName = footerModelName(ctx.model, style);
-  let model = theme.fg("accent", "π ") + modelName;
-  if (ctx.model?.provider) model += " " + dim(`(${ctx.model.provider})`);
+  let model = style === "claude" ? modelName : theme.fg("accent", "π ") + modelName;
+  if (style === "native" && ctx.model?.provider) {
+    model += " " + dim(`(${ctx.model.provider})`);
+  }
   parts.push({ text: model, side: "l", drop: 0 });
 
   // Indicador de modo: es lo único que dice qué configuración está cargada, y no
@@ -193,9 +195,11 @@ function compose(width: number, parts: Part[]): string {
 }
 
 /** Línea 1: solo la ruta del proyecto. */
-function buildPathLine(ctx: ExtensionContext, theme: Theme, width: number): string {
-  const cwd = ctx.cwd ?? process.cwd();
-  return truncateToWidth(" ".repeat(MARGIN_L) + theme.fg("dim", formatPath(cwd)), Math.max(0, width - MARGIN_R));
+function buildPathLine(ctx: ExtensionContext, theme: Theme, width: number, style: FooterStyle): string {
+  const path = " ".repeat(MARGIN_L) + formatPath(ctx.cwd ?? process.cwd());
+  const available = Math.max(0, width - MARGIN_R);
+  const marker = style === "claude" && available >= 2 ? " π" : "";
+  return theme.fg("dim", truncateToWidth(path, available - visibleWidth(marker)) + marker);
 }
 
 /** Línea 2: modelo, perfil, git, contexto, tokens, thinking, coste (space-between). */
@@ -222,7 +226,7 @@ export default function claudeMode(pi: ExtensionAPI) {
       render(width: number): string[] {
         const branch = footerData.getGitBranch();
         try {
-          return [buildPathLine(ctx, theme, width), buildMainLine(pi, ctx, theme, branch, profile, width, style)];
+          return [buildPathLine(ctx, theme, width, style), buildMainLine(pi, ctx, theme, branch, profile, width, style)];
         } catch {
           return [];
         }
