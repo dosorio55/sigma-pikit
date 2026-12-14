@@ -8,7 +8,7 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | Extension | What it does | Idle cost |
 |-----------|--------------|-----------|
 | `hello`   | The "hello world": draws a one-line footer. A base for learning. | none |
-| `footer`  | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. | none |
+| `claude-mode` | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. Optional Claude-style footer. | none — one preference read at session start |
 | `wsl-clipboard-image` | Pastes images from the Windows clipboard into the prompt with `Alt+V` (or the `wsl-paste-image` command) and shows a spinner while loading. Reads the native clipboard via `powershell.exe` and tries several formats (PNG, file, bitmap), so it also works with `Win+V` history. WSL only. | none — `powershell.exe` and the spinner only run during a paste |
 | `context` | `/context`: what is filling the context window, itemised — system prompt, skills, context files and tool schemas grouped by MCP server or extension, with the compaction point marked. | none — computed when you run the command |
 | `model-favorites` | Adds `/models` and `Alt+M` for a searchable, price-aware model picker where `Ctrl+F` toggles favorites and favorites rank first. | none — model metadata and configuration files are read only when the picker opens |
@@ -196,9 +196,23 @@ are read on demand when the picker opens; models come from pi's catalogue alread
 held in memory.
 | `profiles` | Several pi configurations in one install, switched with `/profile`. Swaps symlinks in `~/.pi/agent` so other plugins read a different `mcp.json`, `agents/`, `skills/`, `prompts/` and `AGENTS.md`, then reloads the current session. | none — a few path operations per switch, no watchers |
 
-The `◆ <name>` segment appears only when `profiles` is in use — `footer` reads
+The `◆ <name>` segment appears only when `profiles` is in use — `claude-mode` reads
 `~/.pi/agent/profiles/active` directly rather than importing from `profiles/`, so
 the two stay separately installable and neither needs the other.
+
+### `claude-mode`
+
+- `/claude-mode on` switches this session and saves Claude style for new Pi sessions.
+- `/claude-mode off` restores this extension's regular footer and saves that choice.
+- `/claude-mode` applies the saved style to an already open Pi without changing the preference.
+
+In Claude Mode, GPT-6.2 Sol is labeled `Opus 5.5` in the footer only. The muted
+`π` beside the path identifies Pi; the theme, model selector and actual model
+are unchanged. Herdr's icons are controlled separately.
+
+**Idle cost:** no added watchers, timers, background processes, signals or
+connections. Pi reads the preference from its agent directory at session start
+or on command. Changing this setting does not notify other running Pi sessions.
 
 ### `profiles`
 
@@ -372,7 +386,7 @@ subscribes to events (`pi.on(...)`) and/or registers UI (`ctx.ui.setFooter(...)`
 Try a single extension without installing anything:
 
 ```bash
-pi -ne -e ./agent/extensions/footer/index.ts
+pi -ne -e ./agent/extensions/claude-mode/index.ts
 ```
 
 Test profiles together with its footer indicator while disabling every installed
@@ -381,7 +395,7 @@ extension:
 ```bash
 pi --no-extensions \
   -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/profiles/index.ts \
-  -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/footer/index.ts
+  -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/claude-mode/index.ts
 ```
 
 Install it permanently from git (once published):
