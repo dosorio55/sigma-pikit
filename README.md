@@ -16,6 +16,20 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | `usage` | `/usage`: remaining Codex allowance, reset times, credit balance and reset-credit expiry details. | none — one or two HTTP requests only when invoked |
 | `undo-send` | Sends immediately; `Esc` cancels a plain-text turn before reply text or a committed tool call and returns the prompt to the editor. | none — terminal listener only while recovery is available or in progress |
 | `visual-explainer-shiki` | Highlights TypeScript and TSX excerpts before a Visual Explainer render in Pi. | one filtered `tool_call` listener; Shiki loads on demand |
+| `undo-clear` | Press `Alt+R` to recover the last draft cleared with `Ctrl+C`. | none — uses the editor's existing input and render cycle |
+
+### `undo-clear`
+
+When `Ctrl+C` clears a nonempty editor, `Alt+R to restore cleared text` appears as a dim
+placeholder inside it. The placeholder disappears when you start typing, but `Alt+R`
+still restores the last cleared draft once, above anything you've typed since then.
+Pi's normal clear and double-`Ctrl+C` exit still work.
+The draft is held in memory only, and discarded when the session ends or changes.
+
+Try it with `pi -ne -e ./agent/extensions/undo-clear/index.ts`.
+
+**Idle cost: none.** The placeholder uses Pi's existing editor render cycle; no
+extra terminal listeners, processes, timers, watchers, or connections.
 
 ### `visual-explainer-shiki`
 
