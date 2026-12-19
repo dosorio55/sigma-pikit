@@ -419,3 +419,23 @@ Install it permanently from git (once published):
 ```bash
 pi install git:github.com/dosorio55/sigma-pikit
 ```
+
+### `summary`
+
+- `/summary one` summarizes the current branch without saving a daily entry.
+- `/summary all` saves a Markdown summary for the latest local date with a Pi user message.
+- `/summary all YYYY-MM-DD [YYYY-MM-DD]` saves one summary per active day in an inclusive date range.
+- `/summary list` opens a picker of saved dates; `/summary show YYYY-MM-DD` opens one directly.
+
+The archive is local: `${XDG_DATA_HOME:-~/.local/share}/pi/summaries/`. A successful
+regeneration replaces the existing file for that date. Chat text selected for a
+summary is sent to the active model's provider, unless the model is local.
+
+For Herdr, call `node agent/extensions/summary/herdr.mjs list|generate` or
+`node agent/extensions/summary/herdr.mjs show YYYY-MM-DD` (Node 22.18+).
+`list` and `show` only read the archive; `generate` starts one temporary Pi RPC
+process with the summary extension and the configured default model. It does not
+use or interrupt another Pi session.
+
+**Idle cost: none.** No processes, timers, watchers or external connections are
+started until a command needs them.
