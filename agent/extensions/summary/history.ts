@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { isDate } from "./archive.mts";
 
 export type Range = { start: string; end: string };
-export type Conversation = { project: string; role: string; text: string; timestamp: string };
+export type Conversation = { project: string; session: string; title: string; role: string; text: string; timestamp: string };
 
 type Entry = {
   type: string;
@@ -13,6 +13,7 @@ type Entry = {
   parentId?: string | null;
   timestamp?: string;
   cwd?: string;
+  name?: string;
   message?: { role: string; content?: string | { type: string; text?: string }[] };
 };
 
@@ -50,7 +51,7 @@ function dayOf(timestamp: string): string {
   return `${year}-${month}-${day}`;
 }
 
-export function conversation(entry: Entry, project: string): Conversation | undefined {
+export function conversation(entry: Entry, project: string, session = "current", title = ""): Conversation | undefined {
   const message = entry.type === "message" ? entry.message : undefined;
   if (!message || !entry.timestamp || (message.role !== "user" && message.role !== "assistant")) {
     return;
@@ -60,11 +61,11 @@ export function conversation(entry: Entry, project: string): Conversation | unde
   const text = typeof body === "string" ? body : body?.filter((block) => block.type === "text")
     .map((block) => block.text).join("\n") ?? "";
   if (text.trim()) {
-    return { project, role: message.role, text, timestamp: entry.timestamp };
+    return { project, session, title, role: message.role, text, timestamp: entry.timestamp };
   }
 }
 
-export async function readHistory(root: string, range?: Range): Promise<Map<string, Conversation[]>> {
+export async function readHistory(root: string, range?: Range, today = dayOf(new Date().toISOString())): Promise<Map<string, Conversation[]>> {
   const days = new Map<string, Conversation[]>();
   const seen = new Set<string>();
   let latest = "";
@@ -89,6 +90,9 @@ export async function readHistory(root: string, range?: Range): Promise<Map<stri
       const lines = createInterface({ input: createReadStream(join(path, file.name)), crlfDelay: Infinity });
       const turns = new Map<string, string>();
       let project = "";
+      let session = file.name;
+      const messagesForFile: Conversation[] = [];
+      let title = "";
       for await (const line of lines) {
         let entry: Entry;
         try {
@@ -99,14 +103,19 @@ export async function readHistory(root: string, range?: Range): Promise<Map<stri
 
         if (entry.type === "session") {
           project = entry.cwd ?? directory.name;
+          session = entry.id ?? file.name;
           continue;
         }
 
         let day = entry.parentId ? turns.get(entry.parentId) : undefined;
-        const message = conversation(entry, project);
+        if (entry.type === "session_info" && entry.name) {
+          title = entry.name;
+        }
+
+        const message = conversation(entry, project, session);
         if (message?.role === "user") {
           day = dayOf(message.timestamp);
-          if (!range && day > latest) {
+          if (!range && day < today && day > latest) {
             latest = day;
             days.clear();
             seen.clear();
@@ -126,8 +135,13 @@ export async function readHistory(root: string, range?: Range): Promise<Map<stri
           seen.add(key);
           const messages = days.get(day) ?? [];
           messages.push(message);
+          messagesForFile.push(message);
           days.set(day, messages);
         }
+      }
+
+      for (const message of messagesForFile) {
+        message.title = title;
       }
     }
   }
