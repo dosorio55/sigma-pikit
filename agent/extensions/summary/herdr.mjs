@@ -1,12 +1,34 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { list, show } from "./archive.mts";
+import { isDate, list, remove, show } from "./archive.mts";
 
-async function generate() {
+import { configDirectory, initialize } from "./config.mts";
+
+async function openConfig() {
+  await initialize();
+  const directory = configDirectory();
+  const wsl = process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP);
+  const windows = process.platform === "win32" || wsl;
+  const target = wsl ? execFileSync("wslpath", ["-w", directory], { encoding: "utf8" }).trim() : directory;
+  const opener = windows ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  await new Promise((resolve, reject) => {
+    const child = spawn(opener, [target], { stdio: "ignore" });
+    child.once("error", reject);
+    child.once("exit", code => {
+      if (code === 0 || (windows && code === 1)) {
+        resolve();
+      } else {
+        reject(new Error(`${opener} could not open ${directory}.`));
+      }
+    });
+  });
+}
+
+async function generate(day) {
   const localPi = join(homedir(), ".local", "bin", "pi");
   const extension = fileURLToPath(new URL("./index.ts", import.meta.url));
   const pi = spawn(existsSync(localPi) ? localPi : "pi", [
@@ -37,7 +59,7 @@ async function generate() {
           return;
         }
 
-        const prefix = "sigma-summary:";
+        const prefix = "pi-summary-plugin:";
         if (event.type === "extension_ui_request" && event.method === "notify" && event.message?.startsWith(prefix)) {
           const result = JSON.parse(event.message.slice(prefix.length));
           if (result.error) {
@@ -47,7 +69,7 @@ async function generate() {
           }
         }
       });
-      pi.stdin.write(JSON.stringify({ type: "prompt", message: "/summary all" }) + "\n");
+      pi.stdin.write(JSON.stringify({ type: "prompt", message: day ? `/summary all ${day}` : "/summary all" }) + "\n");
     });
   } finally {
     clearTimeout(timer);
@@ -65,10 +87,16 @@ try {
     console.log(JSON.stringify(await list()));
   } else if (action === "show" && day) {
     process.stdout.write(await show(day));
+  } else if (action === "delete" && day) {
+    await remove(day);
+  } else if (action === "open-config") {
+    await openConfig();
+  } else if (action === "generate-date" && day && isDate(day)) {
+    console.log(JSON.stringify(await generate(day)));
   } else if (action === "generate") {
     console.log(JSON.stringify(await generate()));
   } else {
-    throw new Error("Use list, show YYYY-MM-DD, or generate.");
+    throw new Error("Use list, show YYYY-MM-DD, delete YYYY-MM-DD, open-config, generate-date YYYY-MM-DD, or generate.");
   }
 } catch (error) {
   console.error(error.message);
