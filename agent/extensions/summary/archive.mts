@@ -41,13 +41,14 @@ export async function remove(day: string): Promise<void> {
   await unlink(await summaryPath(day));
 }
 
-export async function save(day: string, markdown: string): Promise<void> {
+export async function save(day: string, markdown: string, signal?: AbortSignal): Promise<void> {
   const directory = (await configuration()).archive;
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(directory, ".summary-"));
   try {
     const temporary = join(scratch, "summary.md");
     await writeFile(temporary, markdown, { mode: 0o600 });
+    signal?.throwIfAborted();
     await rename(temporary, join(directory, `${day}.md`));
     await initialize();
   } finally {

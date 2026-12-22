@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { isDate, list, remove, show } from "./archive.mts";
@@ -28,13 +29,13 @@ async function openConfig() {
   });
 }
 
-async function generate(day) {
+async function generate(day, jobDirectory) {
   const localPi = join(homedir(), ".local", "bin", "pi");
   const extension = fileURLToPath(new URL("./index.ts", import.meta.url));
   const pi = spawn(existsSync(localPi) ? localPi : "pi", [
     "--mode", "rpc", "--no-session", "--no-extensions", "--extension", extension,
     "--no-mcp", "--no-tools", "--no-skills", "--no-prompt-templates", "--no-context-files",
-  ], { cwd: homedir(), stdio: ["pipe", "pipe", "pipe"] });
+  ], { cwd: homedir(), env: { ...process.env, SIGMA_SUMMARY_JOB: jobDirectory ?? "" }, stdio: ["pipe", "pipe", "pipe"] });
   const timer = setTimeout(() => pi.kill("SIGKILL"), 560_000);
   let stderr = "";
   pi.stderr.setEncoding("utf8");
@@ -81,8 +82,18 @@ async function generate(day) {
   }
 }
 
+const jobPrefix = "sigma-summary-";
+
+function jobPath(token) {
+  if (!/^sigma-summary-[a-zA-Z0-9]{6}$/.test(token ?? "")) {
+    throw new Error("Invalid summary job token.");
+  }
+
+  return join(tmpdir(), token);
+}
+
 try {
-  const [action, day] = process.argv.slice(2);
+  const [action, day, requestedDay] = process.argv.slice(2);
   if (action === "list") {
     console.log(JSON.stringify(await list()));
   } else if (action === "show" && day) {
@@ -91,12 +102,25 @@ try {
     await remove(day);
   } else if (action === "open-config") {
     await openConfig();
+  } else if (action === "prepare") {
+    console.log(basename(await mkdtemp(join(tmpdir(), jobPrefix))));
+  } else if (action === "stop") {
+    await writeFile(join(jobPath(day), "stop"), "", { flag: "wx", mode: 0o600 }).catch(error => {
+      if (error.code !== "ENOENT" && error.code !== "EEXIST") throw error;
+    });
+  } else if (action === "generate-job" && (!requestedDay || isDate(requestedDay))) {
+    const directory = jobPath(day);
+    try {
+      console.log(JSON.stringify(await generate(requestedDay, directory)));
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
   } else if (action === "generate-date" && day && isDate(day)) {
     console.log(JSON.stringify(await generate(day)));
   } else if (action === "generate") {
     console.log(JSON.stringify(await generate()));
   } else {
-    throw new Error("Use list, show YYYY-MM-DD, delete YYYY-MM-DD, open-config, generate-date YYYY-MM-DD, or generate.");
+    throw new Error("Use list, show YYYY-MM-DD, delete YYYY-MM-DD, open-config, generate-date YYYY-MM-DD, generate, or prepare / generate-job / stop.");
   }
 } catch (error) {
   console.error(error.message);

@@ -65,7 +65,7 @@ export function conversation(entry: Entry, project: string, session = "current",
   }
 }
 
-export async function readHistory(root: string, range?: Range, today = dayOf(new Date().toISOString())): Promise<Map<string, Conversation[]>> {
+export async function readHistory(root: string, range?: Range, today = dayOf(new Date().toISOString()), signal?: AbortSignal): Promise<Map<string, Conversation[]>> {
   const days = new Map<string, Conversation[]>();
   const seen = new Set<string>();
   let latest = "";
@@ -83,17 +83,19 @@ export async function readHistory(root: string, range?: Range, today = dayOf(new
   for (const directory of directories.filter((entry) => entry.isDirectory())) {
     const path = join(root, directory.name);
     for (const file of await readdir(path, { withFileTypes: true })) {
+      signal?.throwIfAborted();
       if (!file.isFile() || !file.name.endsWith(".jsonl")) {
         continue;
       }
 
-      const lines = createInterface({ input: createReadStream(join(path, file.name)), crlfDelay: Infinity });
+      const lines = createInterface({ input: createReadStream(join(path, file.name), { signal }), crlfDelay: Infinity });
       const turns = new Map<string, string>();
       let project = "";
       let session = file.name;
       const messagesForFile: Conversation[] = [];
       let title = "";
       for await (const line of lines) {
+        signal?.throwIfAborted();
         let entry: Entry;
         try {
           entry = JSON.parse(line);

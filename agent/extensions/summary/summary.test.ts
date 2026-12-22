@@ -1,8 +1,11 @@
 import { deepEqual, equal, rejects, throws } from "node:assert/strict";
-import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { configuration } from "./config.mts";
+import summary from "./index.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { list, remove, save, show } from "./archive.mts";
 import { parse, readHistory } from "./history.ts";
 
@@ -48,6 +51,60 @@ test("daily archive lists only dated Markdown and refreshes the same private fil
   try {
     deepEqual(await list(), []);
     await save("2026-01-02", "# Friday");
+    const settingsPath = join(root, "summary-plugin/settings.json");
+    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+    equal(settings.model, "openai/gpt-6-luna");
+    equal(settings.modelEffort, "xhigh");
+    await writeFile(settingsPath, JSON.stringify({ ...settings, modelEffort: "low" }));
+    equal((await configuration()).modelEffort, "low");
+    await writeFile(settingsPath, JSON.stringify({ ...settings, modelEffort: "invalid" }));
+    await rejects(configuration(), /Invalid summary-plugin modelEffort/);
+    await writeFile(settingsPath, JSON.stringify(settings));
+
+    let handler!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
+    summary({ registerCommand: (_name, command) => { handler = command.handler; } } as ExtensionAPI);
+    let displayed = "";
+    let escape: ((data: string) => unknown) | undefined;
+    let cancel = false;
+    const context = {
+      mode: "tui",
+      cwd: "/work/Project",
+      sessionManager: {
+        getBranch: () => [entry("a", null, 2, "user", "Draw an ER diagram")],
+        getSessionName: () => "Diagram",
+      },
+      modelRegistry: {
+        find: (provider: string, id: string) => ({ provider, id, reasoning: true, thinkingLevelMap: { xhigh: "xhigh" } }),
+        streamSimple: (_model: unknown, _context: unknown, options: { reasoning: string; signal: AbortSignal }) => {
+          if (cancel) {
+            deepEqual(escape?.("\x1b"), { consume: true });
+            equal(options.signal.aborted, true);
+          }
+
+          equal(options.reasoning, "xhigh");
+          return { result: async () => ({ stopReason: "stop", content: [{ type: "text", text: JSON.stringify({
+            status: "done", brief: "Diagrama ER generado.", summary: "Se usó Archify para documentar las relaciones.",
+          }) }] }) };
+        },
+      },
+      ui: {
+        onTerminalInput: (handler: typeof escape) => {
+          escape = handler;
+          return () => { escape = undefined; };
+        },
+        notify: (message: string, level: string) => { if (level === "error") throw new Error(message); },
+        editor: async (_title: string, markdown: string) => { displayed = markdown; },
+      },
+    } as unknown as ExtensionCommandContext;
+    await handler("one", context);
+    equal(displayed.includes("**En breve:** Diagrama ER generado.\n\nSe usó Archify"), true);
+    equal(escape, undefined);
+    displayed = "";
+    cancel = true;
+    await handler("one", context);
+    equal(displayed, "");
+    equal(escape, undefined);
+
     await save("2026-01-05", "# Monday");
     await save("2026-01-05", "# Monday updated");
     deepEqual(await list(), ["2026-01-05", "2026-01-02"]);
