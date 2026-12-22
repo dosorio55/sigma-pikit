@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { setImmediate } from "node:timers/promises";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import usage from "./index.ts";
+import { USAGE_URL } from "./usage.ts";
 
 test("handles missing auth, concurrent requests and auth failures without leaking secrets", async (t) => {
   let handler!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
   usage({
+    on() {},
     registerCommand(_name: string, command: { handler: typeof handler }) {
       handler = command.handler;
     },
@@ -58,6 +61,7 @@ function subscriptionToken(account: string): string {
 test("uses current OpenAI subscription auth and falls back to legacy without sending API keys", async (t) => {
   let handler!: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
   usage({
+    on() {},
     registerCommand(_name: string, command: { handler: typeof handler }) {
       handler = command.handler;
     },
@@ -102,4 +106,80 @@ test("uses current OpenAI subscription auth and falls back to legacy without sen
       : /ChatGPT OAuth authentication is required/);
     assert.doesNotMatch(messages.join("\n"), /sk-secret|secret-auth-detail/);
   }
+});
+
+test("refreshes only subscription quota at startup and after settling, and discards results after a model switch", async (t) => {
+  type Event = {
+    reason?: "startup" | "resume";
+    model?: ExtensionContext["model"];
+    previousModel?: ExtensionContext["model"];
+  };
+  const handlers = new Map<string, (event: Event, ctx: ExtensionContext) => void>();
+  usage({
+    on(name: string, handler: (event: Event, ctx: ExtensionContext) => void) { handlers.set(name, handler); },
+    registerCommand() {},
+  } as unknown as ExtensionAPI);
+
+  const model = { provider: "openai" } as ExtensionContext["model"];
+  const otherModel = { provider: "anthropic" } as ExtensionContext["model"];
+  const statuses: Array<string | undefined> = [];
+  let oauth = false;
+  const ctx = {
+    mode: "tui",
+    model,
+    modelRegistry: {
+      isUsingOAuth: () => oauth,
+      async getProviderAuth(provider: string) {
+        return {
+          source: "OAuth",
+          auth: { apiKey: provider === "openai" ? "incompatible-oauth" : subscriptionToken("legacy") },
+        };
+      },
+    },
+    ui: { setStatus(_key: string, text?: string) { statuses.push(text); } },
+  };
+  const emit = (name: string, event: Event = {}) => handlers.get(name)!(event, ctx as unknown as ExtensionContext);
+  const urls: string[] = [];
+  const requests: Array<(response: Response) => void> = [];
+  t.mock.method(globalThis, "fetch", (url: string) => {
+    urls.push(url);
+    return new Promise<Response>((resolve) => { requests.push(resolve); });
+  });
+  const payload = {
+    rate_limit: {
+      primary_window: { used_percent: 28, limit_window_seconds: 604800, reset_at: 1700259200 },
+      secondary_window: { used_percent: 70, limit_window_seconds: 18000, reset_at: 1700008100 },
+    },
+    rate_limit_reset_credits: { available_count: 2 },
+  };
+
+  assert.deepEqual(urls, []);
+  emit("session_start", { reason: "startup" });
+  await setImmediate();
+  assert.deepEqual(urls, []);
+
+  oauth = true;
+  emit("session_start", { reason: "resume" });
+  await setImmediate();
+  assert.deepEqual(urls, []);
+
+  emit("session_start", { reason: "startup" });
+  emit("agent_settled");
+  await setImmediate();
+  assert.deepEqual(urls, [USAGE_URL]);
+  requests[0](Response.json(payload));
+  await setImmediate();
+  assert.deepEqual(urls, [USAGE_URL]);
+  assert.equal(statuses.at(-1), "5h: 30% · Weekly: 72%");
+
+  emit("agent_settled");
+  await setImmediate();
+  assert.deepEqual(urls, [USAGE_URL, USAGE_URL]);
+  ctx.model = otherModel;
+  emit("model_select", { model: otherModel, previousModel: model });
+  assert.equal(statuses.at(-1), undefined);
+  const updates = statuses.length;
+  requests[1](Response.json(payload));
+  await setImmediate();
+  assert.equal(statuses.length, updates);
 });

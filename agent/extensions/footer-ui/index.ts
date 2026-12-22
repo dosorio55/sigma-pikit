@@ -194,12 +194,24 @@ function compose(width: number, parts: Part[]): string {
   return " ".repeat(MARGIN_L) + finalLeft + " ".repeat(gap) + rightStr;
 }
 
-/** Línea 1: solo la ruta del proyecto. */
-function buildPathLine(ctx: ExtensionContext, theme: Theme, width: number, style: FooterStyle): string {
+function buildPathLine(
+  ctx: ExtensionContext,
+  theme: Theme,
+  width: number,
+  style: FooterStyle,
+  quota: string | undefined,
+): string {
   const path = " ".repeat(MARGIN_L) + formatPath(ctx.cwd ?? process.cwd());
   const available = Math.max(0, width - MARGIN_R);
   const marker = style === "claude" && available >= 2 ? " π" : "";
-  return theme.fg("dim", truncateToWidth(path, available - visibleWidth(marker)) + marker);
+  const left = truncateToWidth(path, available - visibleWidth(marker)) + marker;
+  const gap = available - visibleWidth(left) - visibleWidth(quota ?? "");
+
+  if (quota && gap >= 2) {
+    return theme.fg("dim", left) + " ".repeat(gap) + theme.fg("muted", quota);
+  }
+
+  return theme.fg("dim", left);
 }
 
 /** Línea 2: modelo, perfil, git, contexto, tokens, thinking, coste (space-between). */
@@ -215,7 +227,7 @@ function buildMainLine(
   return compose(width, buildParts(pi, ctx, theme, branch, profile, style));
 }
 
-export default function claudeMode(pi: ExtensionAPI) {
+export default function footerUI(pi: ExtensionAPI) {
   let profile: string | null = null;
   const stylePath = () => join(getAgentDir(), "footer-style");
 
@@ -226,7 +238,11 @@ export default function claudeMode(pi: ExtensionAPI) {
       render(width: number): string[] {
         const branch = footerData.getGitBranch();
         try {
-          return [buildPathLine(ctx, theme, width, style), buildMainLine(pi, ctx, theme, branch, profile, width, style)];
+          const quota = footerData.getExtensionStatuses().get("sigma-codex-quota");
+          return [
+            buildPathLine(ctx, theme, width, style, quota),
+            buildMainLine(pi, ctx, theme, branch, profile, width, style),
+          ];
         } catch {
           return [];
         }
@@ -241,28 +257,28 @@ export default function claudeMode(pi: ExtensionAPI) {
     setFooter(ctx, readFooterStyle(stylePath()));
   });
 
-  pi.registerCommand("claude-mode", {
-    description: "Claude Mode: apply the saved footer mode, or set it with on or off",
+  pi.registerCommand("footer-ui", {
+    description: "Apply the saved footer style, or select claude or native",
     handler: async (args, ctx) => {
       if (!ctx.hasUI) return;
 
       const choice = args.trim();
-      if (choice !== "" && choice !== "on" && choice !== "off") {
-        ctx.ui.notify("Usage: /claude-mode [on|off]", "warning");
+      if (choice !== "" && choice !== "claude" && choice !== "native") {
+        ctx.ui.notify("Usage: /footer-ui [claude|native]", "warning");
         return;
       }
 
       try {
         const path = stylePath();
-        const style = choice === "on" ? "claude" : choice === "off" ? "native" : readFooterStyle(path);
+        const style = choice || readFooterStyle(path);
         if (choice) {
           writeFooterStyle(path, style);
         }
 
         setFooter(ctx, style);
-        ctx.ui.notify(style === "claude" ? "Claude Mode on" : "Claude Mode off", "info");
+        ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
       } catch {
-        ctx.ui.notify("Could not save Claude Mode", "error");
+        ctx.ui.notify("Could not apply footer style", "error");
       }
     },
   });

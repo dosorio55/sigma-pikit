@@ -8,12 +8,12 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | Extension | What it does | Idle cost |
 |-----------|--------------|-----------|
 | `hello`   | The "hello world": draws a one-line footer. A base for learning. | none |
-| `claude-mode` | Two-line footer: project path, model, active profile, branch, context bar, tokens, thinking level and cost. Optional Claude model aliases. | none — one preference read at session start |
+| `footer-ui` | Two-line footer with optional Claude aliases and ChatGPT quota from `usage`. | none — one preference read at session start |
 | `wsl-clipboard-image` | Pastes images from the Windows clipboard into the prompt with `Alt+V` (or the `wsl-paste-image` command) and shows a spinner while loading. Reads the native clipboard via `powershell.exe` and tries several formats (PNG, file, bitmap), so it also works with `Win+V` history. WSL only. | none — `powershell.exe` and the spinner only run during a paste |
 | `context` | `/context`: what is filling the context window, itemised — system prompt, skills, context files and tool schemas grouped by MCP server or extension, with the compaction point marked. | none — computed when you run the command |
 | `model-favorites` | Adds `/models` and `Alt+M` for a searchable, price-aware model picker where `Ctrl+F` toggles favorites and favorites rank first. | none — model metadata and configuration files are read only when the picker opens |
 | `handoff` | `/handoff [focus]` creates a compact continuation prompt in a new session, then either switches to it or saves it for later. | none — one model request and session write when invoked |
-| `usage` | `/usage`: remaining Codex allowance, reset times, credit balance and reset-credit expiry details. | none — one or two HTTP requests only when invoked |
+| `usage` | ChatGPT quota in the footer and full details via `/usage`. | no polling — one quota request at startup and after eligible runs; up to two for `/usage` |
 | `undo-send` | Sends immediately; `Esc` cancels a plain-text turn before reply text or a committed tool call and returns the prompt to the editor. | none — terminal listener only while recovery is available or in progress |
 | `visual-explainer-shiki` | Highlights TypeScript and TSX excerpts before a Visual Explainer render in Pi. | one filtered `tool_call` listener; Shiki loads on demand |
 | `undo-clear` | Press `Alt+R` to recover the last draft cleared with `Ctrl+C`. | none — uses the editor's existing input and render cycle |
@@ -109,9 +109,17 @@ pi -ne -e ./agent/extensions/usage/index.ts
 node --experimental-strip-types --test agent/extensions/usage/*.test.ts
 ```
 
-**Idle cost: none.** No processes, polling, timers, watchers, event listeners or
-connections are started at idle. Only `/usage` resolves authentication and makes
-up to two requests; simultaneous invocations are ignored while one is pending.
+In the TUI, `usage` checks the quota endpoint in the background once when Pi
+starts or reloads, and again after Pi settles, if the selected model uses an
+OpenAI or OpenAI Codex subscription. The footer shows only the
+remaining percentages for the reported five-hour and weekly windows, with no
+reset or credit request. It clears the quota when switching away from that
+subscription provider. API-key sessions do not trigger automatic checks.
+`/usage` remains available for full details regardless of the active model.
+
+**Idle cost:** Pi lifecycle handlers and an in-memory status, with no processes,
+polling, timers, watchers or persistent connections. The automatic check and
+`/usage` do not start a second check while one is pending.
 
 ### `handoff`
 
@@ -210,21 +218,28 @@ are read on demand when the picker opens; models come from pi's catalogue alread
 held in memory.
 | `profiles` | Several pi configurations in one install, switched with `/profile`. Swaps symlinks in `~/.pi/agent` so other plugins read a different `mcp.json`, `agents/`, `skills/`, `prompts/` and `AGENTS.md`, then reloads the current session. | none — a few path operations per switch, no watchers |
 
-The `◆ <name>` segment appears only when `profiles` is in use — `claude-mode` reads
+The `◆ <name>` segment appears only when `profiles` is in use — `footer-ui` reads
 `~/.pi/agent/profiles/active` directly rather than importing from `profiles/`, so
 the two stay separately installable and neither needs the other.
 
-### `claude-mode`
+### `footer-ui`
 
-- `/claude-mode on` enables model aliases here and saves the choice for new Pi sessions.
-- `/claude-mode off` restores the original model names and saves that choice.
-- `/claude-mode` applies the saved style to an already open Pi without changing the preference.
+- `/footer-ui claude` enables Claude model aliases and saves the style for new Pi sessions.
+- `/footer-ui native` restores the original model names and saves the style.
+- `/footer-ui` reapplies the saved style without changing the preference.
+
+This replaces `claude-mode`. If you installed it by path, point Pi at
+`agent/extensions/footer-ui/index.ts` instead. Your saved `footer-style` is kept.
 
 In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
 Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
 keep their real names. Claude Mode puts a muted `π` beside the path and hides the
-provider label. Usage, cost, the actual provider, and model selection do not
-change. Herdr's icons are controlled separately.
+provider label. The actual provider and model selection do not change. Herdr's
+icons are controlled separately.
+
+With `usage` also loaded, the remaining ChatGPT quota appears on the right of
+the project path in either style, when there's room. `footer-ui` does not make
+any network requests.
 
 **Idle cost:** no added watchers, timers, background processes, signals or
 connections. Pi reads the preference from its agent directory at session start
@@ -402,7 +417,7 @@ subscribes to events (`pi.on(...)`) and/or registers UI (`ctx.ui.setFooter(...)`
 Try a single extension without installing anything:
 
 ```bash
-pi -ne -e ./agent/extensions/claude-mode/index.ts
+pi -ne -e ./agent/extensions/footer-ui/index.ts
 ```
 
 Test profiles together with its footer indicator while disabling every installed
@@ -411,7 +426,7 @@ extension:
 ```bash
 pi --no-extensions \
   -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/profiles/index.ts \
-  -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/claude-mode/index.ts
+  -e /home/alejandro/Projects/Development/Personal/Pi-plugins/sigma/agent/extensions/footer-ui/index.ts
 ```
 
 Install it permanently from git (once published):

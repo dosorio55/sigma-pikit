@@ -117,6 +117,7 @@ test("command resolves Codex auth on demand even with another active provider", 
   let handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> = async () => {};
   const notifications: string[] = [];
   const pi = {
+    on() {},
     registerCommand(name: string, command: { handler: typeof handler }) {
       assert.equal(name, "usage");
       handler = command.handler;
