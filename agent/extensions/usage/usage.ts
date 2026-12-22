@@ -39,9 +39,8 @@ export function accountIdFromToken(token: string): string {
   throw new Error("ChatGPT OAuth authentication is required. Use /login → OpenAI → Sign in with ChatGPT (or OpenAI Codex (legacy)).");
 }
 
-export function parseUsage(value: unknown): Usage {
-  const payload = object(value);
-  const rateLimit = object(payload?.rate_limit);
+function parseUsageWindows(value: unknown): UsageWindow[] {
+  const rateLimit = object(object(value)?.rate_limit);
   const windows: UsageWindow[] = [];
   for (const key of ["primary_window", "secondary_window"]) {
     const window = object(rateLimit?.[key]);
@@ -58,7 +57,13 @@ export function parseUsage(value: unknown): Usage {
     }
     windows.push({ usedPercent, windowSeconds, resetAt });
   }
-  const usage: Usage = { windows: windows.sort((a, b) => a.windowSeconds - b.windowSeconds) };
+  return windows.sort((a, b) => a.windowSeconds - b.windowSeconds);
+}
+
+export function parseUsage(value: unknown): Usage {
+  const payload = object(value);
+  const windows = parseUsageWindows(value);
+  const usage: Usage = { windows };
   if (payload?.credits != null) {
     const credits = object(payload.credits);
     const balance = credits?.balance;
@@ -145,6 +150,22 @@ async function fetchJson(url: string, token: string): Promise<unknown> {
   return body;
 }
 
+function remainingPercent(window: UsageWindow): number {
+  return Number((100 - window.usedPercent).toFixed(1));
+}
+
+export async function fetchQuotaSummary(token: string): Promise<string | undefined> {
+  const windows = parseUsageWindows(await fetchJson(USAGE_URL, token));
+  const parts: string[] = [];
+  for (const [seconds, label] of [[18000, "5h"], [604800, "Weekly"]] as const) {
+    const window = windows.find((entry) => entry.windowSeconds === seconds);
+    if (window) {
+      parts.push(`${label}: ${remainingPercent(window)}%`);
+    }
+  }
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
 export async function fetchUsage(token: string): Promise<Usage> {
   const usage = parseUsage(await fetchJson(USAGE_URL, token));
   if ((usage.availableResets ?? 0) > 0) {
@@ -175,7 +196,7 @@ export function formatUsage(usage: Usage, now = Date.now()): string {
     const label = window.windowSeconds === 18000 ? "5 hours"
       : window.windowSeconds === 604800 ? "Weekly"
       : `${Number((window.windowSeconds / 3600).toFixed(2))} hours`;
-    const remaining = Number((100 - window.usedPercent).toFixed(1));
+    const remaining = remainingPercent(window);
     const duration = formatDuration(window.resetAt * 1000 - now);
     const date = new Date(window.resetAt * 1000).toLocaleString();
     return `${label}: ${remaining}% remaining · resets in ${duration} (${date})`;
