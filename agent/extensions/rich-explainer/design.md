@@ -256,3 +256,57 @@ Existing Sigma extension `visual-explainer-shiki`: independently installable; `a
 ## 13. Handoff summary
 
 Build a light, opt-in Sigma Rich Explainer plugin that makes explanations feel natural, not more verbose. Keep Pi Rich Content's proven inline image path and Visual Explainer's compact source-to-HTML compiler/design kit. In particular, use real declarative tags (`ve-flow`, `ve-bars`, etc.) and shared styles instead of reinventing full CSS or writing large HTML every time. Prefer in-process `renderPage` with explicit safe options, then capture the visual offline via existing Chromium infrastructure. Leave text before and after untouched. Do not open an external file by default. Do not replace the adaptive Narrative Technical Explainer skill; it tells the model when to use visual representations. Preserve Sigma's lightness rule and require evidence rather than assumptions about tokens, renderer quality, compatibility and idle resource cost. The next agent should start with the integration decision and proof of concept, not a broad rewrite.
+
+
+## 14. Follow-up design decision: one primary visual engine
+
+The owner liked the idea of going beyond an additional HTML renderer: make Visual Explainer the primary visual design/compiler engine for Rich Explainer, rather than keep several competing visual styles. This is the preferred direction for subsequent design work (not implementation authorization). Sections 7–8 retain the earlier options and research; the choice of a companion extension versus a narrow fork is still open.
+
+### Scope: unify visualizations, not all transcript rendering
+
+Use HTML/SVG as the common *compiled output* for diagrams, flowcharts, sequence/state diagrams, quantitative charts, architecture diagrams, visual comparisons and richer custom layouts.
+
+- The agent should normally author compact upstream declarative HTML (`ve-flow`, `ve-node`, `ve-edge`, `ve-bars`, etc.) rather than Mermaid or a full hand-styled document. Use shared kit classes for richer HTML and a constrained HTML/SVG escape hatch where the compact vocabulary cannot express the idea.
+- Keep Mermaid for compatibility with historical messages and other skills; investigate the kit's existing Pele-based Mermaid-to-SVG support to converge style when appropriate. Do not remove support or silently break existing sessions. Mermaid need not be the preferred syntax for our skill.
+- Keep ordinary prose, Markdown tables, code blocks, inline syntax highlighting, math where appropriate, and existing image display native; do not start a browser for a simple table or code snippet. Existing Rich Content attachments and artifact features are outside this replacement scope.
+- Visual Explainer supplies the reusable design system, compiler and compact authoring language; Rich Content supplies inline detection, worker scheduling/cache, repaint, terminal image transport, and compatibility/fallback. Chromium is the rasterizer, not the design system. Herdr displays the resulting terminal images.
+
+```text
+             Assistant visual source
+        (ve-tags / constrained HTML / SVG)
+                         |
+      Mermaid compatibility adapter (optional)
+                         |
+          Visual Explainer compiler + kit
+                         |
+             Final styled HTML / SVG
+                         |
+              Offline Chromium rasterizer
+                         |
+             Rich Content image pipeline
+                         |
+                Pi transcript in Herdr
+
+  Ordinary Markdown/code/tables/math -> existing native path
+```
+
+This does not mean inventing separate renderers for each chart type, nor replacing every Rich Content renderer with Chromium. The desired consolidation is at the visual compiler/design layer; ordinary transcript rendering stays cheap.
+
+### Token economy: source vs compiled output
+
+HTML as the final format does not imply the model emits the entire document. The compiler expands declarative tags, injects CSS/font/diagram assets and handles geometry locally. This is the main reason the unified visual approach is plausible.
+
+| Authoring format | Relative model output cost (hypothesis, not benchmark) | Visual flexibility |
+| --- | --- | --- |
+| Mermaid | Very low for simple graphs | Constrained grammar |
+| Visual Explainer declarative tags | Low to medium, often more verbose than simple Mermaid | High with shared design |
+| Minimal HTML with shared kit | Medium, varies by figure | Very high |
+| Complete HTML with regenerated CSS/SVG | High | Very high, but inconsistent unless constrained |
+
+No measured token counts exist yet. Mermaid is likely cheaper for many tiny graphs; it would be misleading to claim the new syntax always saves tokens. Compare equivalent diagrams (same labels, relationships, and detail) and charts, including any extra prompt context, using the target model's tokenizer or actual provider usage. Include output size and latency separately from host costs. Keep the skill's adaptive Light/Medium/Deep behavior so additional visuals are never forced simply because the renderer supports them. Do not include generated HTML, CSS, PNG or repeated compiler output in the model's context.
+
+The primary anticipated engineering challenge is browser/worker latency and resource management, especially during bursts of multiple visuals, not necessarily token cost alone. This is a hypothesis to test, not a measured result. Keep the existing Sigma principle: no additional resident Chromium, polling or unbounded caches when idle; any proposed warm process lease needs explicit discussion/approval and measurements.
+
+### Next milestone
+
+Prototype the unified compiler path with at least one flow, one chart, one rich comparison, one existing Mermaid example, and one plain-text/table answer that performs zero visual work. Compare output readability in the actual Herdr setup and model token cost against the existing Rich Content Mermaid path. Then finalize the integration boundary and compatibility policy. No code, dependency changes, installation, or runtime testing has been done in this documentation update.
