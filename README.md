@@ -16,7 +16,33 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | `usage` | ChatGPT quota in the footer and full details via `/usage`. | no polling — one quota request at startup and after eligible runs; up to two for `/usage` |
 | `undo-send` | Sends immediately; `Esc` cancels a plain-text turn before reply text or a committed tool call and returns the prompt to the editor. | none — terminal listener only while recovery is available or in progress |
 | `visual-explainer-shiki` | Highlights TypeScript and TSX excerpts before a Visual Explainer render in Pi. | one filtered `tool_call` listener; Shiki loads on demand |
+| `tool-display` | Shows compact, expandable `edit` diffs and confirms `write` results without replacing any tools. | none — one render resolver, invoked by Pi when displaying tool calls |
 | `undo-clear` | Press `Alt+R` to recover the last draft cleared with `Ctrl+C`. | none — uses the editor's existing input and render cycle |
+
+### `tool-display`
+
+Requires a Pi version with `registerToolRenderer` (tested against the API in
+Pi 1.11.0). Disable `pi-tool-display` in the same profile when switching: loading
+both leaves its tool overrides in place. To try the visual extension on its own:
+
+```bash
+pi -ne -e ./agent/extensions/tool-display/index.ts
+```
+
+A successful `edit` shows a compact unified diff, with added and removed line
+counts. Use Pi's tool expansion shortcut to see the rest. Pending edits and
+errors keep Pi's native rendering. `write` retains Pi's content preview and adds
+a success line with the byte count; it cannot show an overwrite diff because
+Pi does not return the previous contents. The native `read`, `grep`, `find`,
+`ls`, and `bash` previews are unchanged.
+
+To compare `/context`, use the same Pi version, model, profile, and active tools
+in both sessions, changing only the visual extension. Compare the extension row
+and the total for active tool schemas separately. This extension adds no
+schemas; any tools that reverted to Pi's built-ins still count toward the total.
+
+**Idle cost:** no processes, timers, watchers, event listeners, or connections.
+One resolver is registered; it runs when Pi needs to display a tool call.
 
 ### `undo-clear`
 
