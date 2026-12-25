@@ -310,3 +310,60 @@ The primary anticipated engineering challenge is browser/worker latency and reso
 ### Next milestone
 
 Prototype the unified compiler path with at least one flow, one chart, one rich comparison, one existing Mermaid example, and one plain-text/table answer that performs zero visual work. Compare output readability in the actual Herdr setup and model token cost against the existing Rich Content Mermaid path. Then finalize the integration boundary and compatibility policy. No code, dependency changes, installation, or runtime testing has been done in this documentation update.
+
+
+## 15. Follow-up investigation: fork boundary and repository ownership
+
+The owner asked how we would remain able to benefit from future Rich Content releases while changing its visual engine. The source inspection supports a **small, upstream-compatible fork initially**, rather than an independent extension that monkey-patches another extension's private renderer. This is the current recommended direction; no fork or implementation has been authorized or created by this documentation update. Keep Sections 8 and 14 as the prior alternatives and visual-engine decision.
+
+### Evidence from the newer Rich Content source
+
+The upstream package manifest inspected on 2026-12-25 showed version **0.1.2**, whereas the original investigation on 2026-12-23 found 0.1.0. Recheck before implementing; the upstream is actively evolving. The following paths are under `Pi/pi-rich-content/` in [Orbit-Labs-AI/Orbit-in-Pi](https://github.com/Orbit-Labs-AI/Orbit-in-Pi):
+
+- [src/pictures/visual-types.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visual-types.ts): line 4 defines `VisualSource = { kind: "mermaid" | "image"; source: string }`.
+- [src/markdown/block-renderer.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/markdown/block-renderer.ts): the private code-block handler detects a closed Mermaid fence, passes a Mermaid source to the host visual callback, and has a text/source fallback. A regular HTML block is converted to Markdown, not rendered as a general HTML picture. A generic third-party visual-provider registration mechanism was not found in the inspected source.
+- [src/app/renderer.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/app/renderer.ts): creates the visual subsystem and wires its render and open-visual callbacks into the Markdown adapter (around lines 207–213).
+- [src/pictures/visual-request.mjs](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visual-request.mjs): explicitly validates only the existing Mermaid and image request types. A new visual source type requires validation, not just a fence alias.
+- [src/pictures/visual-browser.mjs](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visual-browser.mjs): lines 143–195 show rendering dispatch, browser launch, timeout, idle close, and Mermaid layout cache. The image branch is primarily a WebP path here; the diagram branch loads Mermaid and draws its geometry. Keep process ownership/guard, network isolation, timeouts, cache limits, cancellation, and browser close barriers. Integrate a new render strategy beside the diagram path, rather than replacing the browser/transport system.
+- [src/pictures/visual-cache.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visual-cache.ts), [visual-worker.mjs](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visual-worker.mjs), [visuals.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/pictures/visuals.ts): handle bounded requests, worker and browser lifetime, image frames and collecting supported visuals. Update all affected dispatch, collection, request validation and viewer paths consistently; preserve the ability to open/zoom visuals where the host supports it.
+- [src/markdown/markdown-hooks.ts](https://github.com/Orbit-Labs-AI/Orbit-in-Pi/blob/main/Pi/pi-rich-content/src/markdown/markdown-hooks.ts): checks host method compatibility, patches the Markdown prototype's render/token/inline/invalidate methods, avoids competing renderers and restores hooks on disposal. Thus a second extension that patches these same methods would depend on internal implementation and load order. Avoid that.
+- Pi itself has a public display-only [Markdown transformer API](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md) (`registerMarkdownTransformer`), useful for synchronous inexpensive Markdown transformations. It does not by itself expose Rich Content's async picture worker, cache or repaint API. A companion-only prototype could still render a cached local image and transform a visual fence into an image reference, but must validate asynchronous invalidation, path authorization, session restore, resizing, and ordering. It is not a demonstrated drop-in visual provider.
+- [Visual Explainer's render.mjs](https://github.com/nicobailon/visual-explainer/blob/main/plugins/visual-explainer/kit/render.mjs) still exposes `renderPage()` (line 59 in inspected source), `prepareRenderedHtml()` and `renderPageForHost()`. Use the pure compilation boundary where possible; keep `models: false`, disable external resources and enforce the security policy in Section 10. The actual UI integration remains untested.
+
+A narrowly scoped fork should introduce an extension point/provider contract at the appropriate visual boundary: detect a supported source, validate a serializable request, compile/render it in the controlled worker, return a compatible image frame, and optionally expose source/viewer behavior. This is a proposed interface, not an API already provided by upstream. The compiler backend must not become a second independent transcript renderer. Do not prescribe an interface before checking which hooks can realistically execute across worker boundaries and how they are versioned.
+
+### Repository strategy: separate upstream fork from Sigma
+
+**Preferred organization: a real GitHub fork of Orbit-Labs-AI/Orbit-in-Pi under the owner's account, linked to upstream, plus Sigma as the home of our custom extension and design.** The Rich Content package lives inside that upstream monorepo; GitHub forks a repository, not just a subdirectory. Keep the package at `Pi/pi-rich-content/`, retain upstream history and license notices. A fork is a new repository in the owner's account but is not an unrelated repo initialized from a snapshot. Do not vendor the whole monorepo into Sigma or create a divergent copy of Rich Content there.
+
+- **Upstream fork:** hold only the minimal changes needed to make the visual engine pluggable and, if necessary for the first working prototype, the adapter wiring to the Visual Explainer backend. Preserve unrelated Rich Content behavior, particularly Markdown, native tables/code/math, image handling, attachments, viewers, worker lifecycle and security. Avoid mass deletions, reformats or broad rewrites. Keep those changes in a small topic branch/commits distinguishable from upstream; keep a clean upstream-tracking branch. Do not rename package identity or change distribution/install assumptions until the actual Pi packaging path has been verified.
+- **Sigma:** keep `agent/extensions/rich-explainer/design.md` and ideally the independently installable Rich Explainer provider/compiler integration, configuration and small usage guidance. If the worker boundary prevents a provider from living entirely in Sigma, keep the smallest necessary backend code in the fork, and clearly document ownership instead of maintaining duplicate implementations. The adaptive narrative skill stays in pi-config; no instructions in the skill should pretend the future render capability already exists.
+- **Distribution:** the upstream fork may temporarily replace official Rich Content in Pi's package list; use a documented, verified installable package/revision of the relevant subpackage (not the entire Orbit suite accidentally). Do not load both renderer owners simultaneously. No changes to existing installations, Sigma package manifest, or pi-config until a working route is explicitly approved.
+- **Sync:** updates from upstream do not automatically enter the fork. Fetch and review upstream changes, merge/rebase the small patch series, rerun relevant upstream and new regression tests, then deliberately release/update the pinned installation. Keeping the patch small lowers rebase cost; it does not guarantee zero conflicts. No automatic uncontrolled synchronization or update checks at idle.
+- **Longer term:** propose the generic visual-provider interface to Rich Content maintainers as a focused upstream PR once it has been tested. If accepted and released, switch back to official Rich Content and keep only Sigma's provider. If rejected or incompatible, maintain the narrow fork. Upstream acceptance is not guaranteed.
+
+```text
+Orbit-Labs-AI/Orbit-in-Pi (upstream)
+            | fetch + reviewed sync
+            v
+Owner's GitHub fork (small renderer registration/worker patch)
+            | provider integration, no competing Markdown hooks
+            v
+Sigma rich-explainer (Visual Explainer compiler + kit)
+            |
+            v
+Rich Content shared pipeline -> inline visuals in Pi / Herdr
+
+Future: upstream accepts extension point -> official Rich Content + Sigma provider
+```
+
+An independent repo initialized by copying only Rich Content is less attractive: it would lose the convenient fork relationship and may lose the monorepo scripts/shared packaging and history. A nested copy in Sigma would similarly couple unrelated plugins to upstream infrastructure updates. Neither is recommended as the initial approach.
+
+### Implementation checkpoints (still design only)
+
+1. Pin a known upstream commit/version and inspect monorepo packaging, public/private host APIs, worker module loading and the relevant integration tests. Compare the companion transformer proof-of-concept with a minimal fork patch before choosing implementation details.
+2. Prototype the new visual kind and safe compiler-to-frame path on a small isolated branch. Add an offline, deterministic Visual Explainer flow and chart; preserve original Mermaid/image regression behavior. No second Chromium instance or extra persistent process without explicit justification and approval.
+3. Decide the smallest provider contract that can be proposed upstream, including versioning, validation, worker isolation, ownership, cancellation, caching and source fallback. Measure actual RAM/CPU/idle behavior against official Rich Content; current browser code already uses a bounded idle close timer, so verify that the fork does not increase residency.
+4. Only after the prototype succeeds, confirm installation/distribution, package compatibility, source licensing and security. Decide if/when to ask upstream maintainers for the extensibility change.
+
+No new repository, fork, code, installed package, or upstream PR was created as part of recording this decision. The source findings support the direction but do not establish working integration, benchmark results or a stable provider API.
