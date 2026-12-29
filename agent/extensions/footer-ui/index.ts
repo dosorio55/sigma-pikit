@@ -257,6 +257,21 @@ export default function footerUI(pi: ExtensionAPI) {
     setFooter(ctx, readFooterStyle(stylePath()));
   });
 
+  function applyStyle(ctx: ExtensionContext, choice?: FooterStyle) {
+    try {
+      const path = stylePath();
+      const style = choice ?? readFooterStyle(path);
+      if (choice) {
+        writeFooterStyle(path, style);
+      }
+
+      setFooter(ctx, style);
+      ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
+    } catch {
+      ctx.ui.notify("Could not apply footer style", "error");
+    }
+  }
+
   pi.registerCommand("footer-ui", {
     description: "Apply the saved footer style, or select claude or native",
     handler: async (args, ctx) => {
@@ -268,18 +283,22 @@ export default function footerUI(pi: ExtensionAPI) {
         return;
       }
 
-      try {
-        const path = stylePath();
-        const style = choice || readFooterStyle(path);
-        if (choice) {
-          writeFooterStyle(path, style);
-        }
+      applyStyle(ctx, choice || undefined);
+    },
+  });
 
-        setFooter(ctx, style);
-        ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
-      } catch {
-        ctx.ui.notify("Could not apply footer style", "error");
+  pi.registerCommand("claude-mode", {
+    description: "Apply the saved footer style, or turn Claude mode on or off",
+    handler: async (args, ctx) => {
+      if (!ctx.hasUI) return;
+
+      const choice = args.trim();
+      if (choice !== "" && choice !== "on" && choice !== "off") {
+        ctx.ui.notify("Usage: /claude-mode [on|off]", "warning");
+        return;
       }
+
+      applyStyle(ctx, choice === "on" ? "claude" : choice === "off" ? "native" : undefined);
     },
   });
 }
