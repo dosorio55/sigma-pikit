@@ -258,9 +258,9 @@ Your saved `footer-style` is kept.
 
 In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
 Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
-keep their real names. Claude Mode puts a muted `π` beside the path and hides the
-provider label. The actual provider and model selection do not change. Herdr's
-icons are controlled separately.
+keep their real names. A muted `π` beside the path marks an active alias, not
+Claude Mode itself. Claude Mode hides the provider label without changing the
+actual model or provider. Herdr's icons are controlled separately.
 
 With `usage` also loaded, the remaining ChatGPT quota appears on the right of
 the project path in either style, when there's room. `footer-ui` does not make
