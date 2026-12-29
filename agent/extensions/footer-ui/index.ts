@@ -3,8 +3,8 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { TUI } from "@earendil-works/pi-tui";
 import { visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 
-import { formatTokens, formatCost } from "./format.js";
-import { activeProfile } from "./profile.js";
+import { formatTokens, formatCost } from "./format.ts";
+import { activeProfile } from "./profile.ts";
 import { readUiSettings, uiSettingsDirectory, updateUiSettings, type FooterStyle } from "../ui-settings.ts";
 
 interface Part {
@@ -248,13 +248,9 @@ export default function footerUI(pi: ExtensionAPI) {
     }
   });
 
-  function applyStyle(ctx: ExtensionContext, choice?: FooterStyle) {
+  function applyStyle(ctx: ExtensionContext, style: FooterStyle) {
     try {
-      const style = choice ?? readUiSettings(settingsDir).footerStyle;
-      if (choice) {
-        updateUiSettings(settingsDir, { footerStyle: choice });
-      }
-
+      updateUiSettings(settingsDir, { footerStyle: style });
       setFooter(ctx, style);
       ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
     } catch {
@@ -262,33 +258,33 @@ export default function footerUI(pi: ExtensionAPI) {
     }
   }
 
-  pi.registerCommand("footer-ui", {
-    description: "Apply the saved footer style, or select claude or native",
-    handler: async (args, ctx) => {
-      if (!ctx.hasUI) return;
+  function registerStyleCommand(name: string, description: string, claudeOption: string, nativeOption: string) {
+    const options = [
+      { value: claudeOption, label: claudeOption, description: "Use Claude model aliases", style: "claude" },
+      { value: nativeOption, label: nativeOption, description: "Use original model names", style: "native" },
+    ] as const;
 
-      const choice = args.trim();
-      if (choice !== "" && choice !== "claude" && choice !== "native") {
-        ctx.ui.notify("Usage: /footer-ui [claude|native]", "warning");
-        return;
-      }
+    pi.registerCommand(name, {
+      description,
+      getArgumentCompletions: (prefix) => options.filter((option) => option.value.startsWith(prefix)),
+      handler: async (args, ctx) => {
+        if (!ctx.hasUI) return;
 
-      applyStyle(ctx, choice || undefined);
-    },
-  });
+        const input = args.trim();
+        const choice = input || await ctx.ui.select(description, options.map((option) => option.value));
+        if (choice === undefined) return;
 
-  pi.registerCommand("claude-mode", {
-    description: "Apply the saved footer style, or turn Claude mode on or off",
-    handler: async (args, ctx) => {
-      if (!ctx.hasUI) return;
+        const selected = options.find((option) => option.value === choice);
+        if (!selected) {
+          ctx.ui.notify(`Usage: /${name} [${claudeOption}|${nativeOption}]`, "warning");
+          return;
+        }
 
-      const choice = args.trim();
-      if (choice !== "" && choice !== "on" && choice !== "off") {
-        ctx.ui.notify("Usage: /claude-mode [on|off]", "warning");
-        return;
-      }
+        applyStyle(ctx, selected.style);
+      },
+    });
+  }
 
-      applyStyle(ctx, choice === "on" ? "claude" : choice === "off" ? "native" : undefined);
-    },
-  });
+  registerStyleCommand("footer-ui", "Choose a footer style", "claude", "native");
+  registerStyleCommand("claude-mode", "Use Claude model aliases?", "on", "off");
 }

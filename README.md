@@ -254,13 +254,17 @@ The `◆ <name>` segment shows the current profile when Pi is launched by [pi-pr
 
 ### `footer-ui`
 
-- `/footer-ui claude` enables Claude model aliases and saves the style for new Pi sessions.
-- `/footer-ui native` restores the original model names and saves the style.
-- `/footer-ui` reapplies the saved style without changing the preference.
+Press Enter on `/footer-ui` or `/claude-mode` to open a picker, or type a space
+and press Tab for argument suggestions. You can also type the full command:
 
-The same extension also supports `/claude-mode on`, `/claude-mode off`, and
-`/claude-mode` (reapply the saved style). If you installed the former `claude-mode`
-extension by path, point Pi at `agent/extensions/footer-ui/index.ts` instead.
+| Footer style | Claude mode shortcut | Effect |
+| --- | --- | --- |
+| `/footer-ui claude` | `/claude-mode on` | Use Claude model aliases in the footer. |
+| `/footer-ui native` | `/claude-mode off` | Show original model names in the footer. |
+
+Both commands save the same preference. Neither turns off the Sigma footer.
+If you installed the former `claude-mode` extension by path, point Pi at
+`agent/extensions/footer-ui/index.ts` instead.
 The footer style and the tool display switch share `sigma-ui.json`. Until that
 file exists, Sigma reads the legacy `footer-style`; the first change to either
 preference saves both values without deleting the old file.
@@ -276,8 +280,8 @@ the project path in either style, when there's room. `footer-ui` does not make
 any network requests.
 
 **Idle cost:** no added watchers, timers, background processes, signals or
-connections. Sigma reads the preference at session start or on command.
-Changing it does not notify other running Pi sessions.
+connections. Sigma reads the preference at session start and saves it when you
+select a style. Changing it does not notify other running Pi sessions.
 
 ### Profiles (external)
 
