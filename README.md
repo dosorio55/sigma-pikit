@@ -29,12 +29,19 @@ both leaves its tool overrides in place. To try the visual extension on its own:
 pi -ne -e ./agent/extensions/tool-display/index.ts
 ```
 
-A successful `edit` shows a compact unified diff, with added and removed line
-counts. Use Pi's tool expansion shortcut to see the rest. Pending edits and
-errors keep Pi's native rendering. `write` retains Pi's content preview and adds
+A successful `edit` shows added and removed line counts and a side-by-side diff
+when the diff has at least 120 columns of usable width. In narrower panes it uses
+a unified diff. Use Pi's tool expansion shortcut to see the rest. Pending edits
+and errors keep Pi's native rendering. `write` retains Pi's content preview and adds
 a success line with the byte count; it cannot show an overwrite diff because
 Pi does not return the previous contents. The native `read`, `grep`, `find`,
 `ls`, and `bash` previews are unchanged.
+
+Use `/sigma-tool-display off` to try Pi's native rendering or another loaded
+renderer on new calls, and `/sigma-tool-display on` to restore Sigma's rendering.
+Run `/sigma-tool-display` to check the current state. The setting is saved in
+`sigma-ui.json` in Pi's base agent directory (usually `~/.pi/agent`), shared
+across profiles with the footer style. It does not redraw existing calls.
 
 To compare `/context`, use the same Pi version, model, profile, and active tools
 in both sessions, changing only the visual extension. Compare the extension row
@@ -254,7 +261,9 @@ The `◆ <name>` segment shows the current profile when Pi is launched by [pi-pr
 The same extension also supports `/claude-mode on`, `/claude-mode off`, and
 `/claude-mode` (reapply the saved style). If you installed the former `claude-mode`
 extension by path, point Pi at `agent/extensions/footer-ui/index.ts` instead.
-Your saved `footer-style` is kept.
+The footer style and the tool display switch share `sigma-ui.json`. Until that
+file exists, Sigma reads the legacy `footer-style`; the first change to either
+preference saves both values without deleting the old file.
 
 In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
 Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
@@ -267,8 +276,8 @@ the project path in either style, when there's room. `footer-ui` does not make
 any network requests.
 
 **Idle cost:** no added watchers, timers, background processes, signals or
-connections. Pi reads the preference from its agent directory at session start
-or on command. Changing this setting does not notify other running Pi sessions.
+connections. Sigma reads the preference at session start or on command.
+Changing it does not notify other running Pi sessions.
 
 ### Profiles (external)
 

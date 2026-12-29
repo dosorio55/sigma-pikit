@@ -1,5 +1,3 @@
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext, Theme, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { TUI } from "@earendil-works/pi-tui";
@@ -7,7 +5,7 @@ import { visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 
 import { formatTokens, formatCost } from "./format.js";
 import { activeProfile } from "./profile.js";
-import { readFooterStyle, writeFooterStyle, type FooterStyle } from "./style.js";
+import { readUiSettings, uiSettingsDirectory, updateUiSettings, type FooterStyle } from "../ui-settings.ts";
 
 interface Part {
   text: string;
@@ -216,7 +214,7 @@ function buildPathLine(
 
 export default function footerUI(pi: ExtensionAPI) {
   let profile: string | null = null;
-  const stylePath = () => join(getAgentDir(), "footer-style");
+  const settingsDir = uiSettingsDirectory();
 
   function setFooter(ctx: ExtensionContext, style: FooterStyle) {
     ctx.ui.setFooter((tui: TUI, theme: Theme, footerData: ReadonlyFooterDataProvider) => ({
@@ -242,15 +240,19 @@ export default function footerUI(pi: ExtensionAPI) {
     if (!ctx.hasUI) return;
 
     profile = activeProfile();
-    setFooter(ctx, readFooterStyle(stylePath()));
+    try {
+      setFooter(ctx, readUiSettings(settingsDir).footerStyle);
+    } catch {
+      setFooter(ctx, "native");
+      ctx.ui.notify("Could not read sigma-ui.json; using the native footer style", "warning");
+    }
   });
 
   function applyStyle(ctx: ExtensionContext, choice?: FooterStyle) {
     try {
-      const path = stylePath();
-      const style = choice ?? readFooterStyle(path);
+      const style = choice ?? readUiSettings(settingsDir).footerStyle;
       if (choice) {
-        writeFooterStyle(path, style);
+        updateUiSettings(settingsDir, { footerStyle: choice });
       }
 
       setFooter(ctx, style);
