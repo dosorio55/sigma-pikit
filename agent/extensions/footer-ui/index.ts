@@ -76,12 +76,11 @@ const claudeAliases = new Map([
   ["sol", "Opus 5.5"],
 ]);
 
-function footerModelName(model: ExtensionContext["model"], style: FooterStyle): string {
-  const name = model?.name ?? model?.id ?? "no-model";
-  if (style !== "claude") return name;
+function footerModelAlias(model: ExtensionContext["model"], style: FooterStyle): string | undefined {
+  if (style !== "claude") return undefined;
 
   const family = /^gpt-6(?:\.\d+)?-(luna|terra|sol)$/.exec(model?.id ?? "")?.[1];
-  return family ? claudeAliases.get(family) ?? name : name;
+  return family ? claudeAliases.get(family) : undefined;
 }
 
 /**
@@ -95,11 +94,12 @@ function buildParts(
   branch: string | null,
   profile: string | null,
   style: FooterStyle,
+  alias: string | undefined,
 ): Part[] {
   const dim = (t: string) => theme.fg("dim", t);
   const parts: Part[] = [];
 
-  const modelName = footerModelName(ctx.model, style);
+  const modelName = alias ?? ctx.model?.name ?? ctx.model?.id ?? "no-model";
   let model = style === "claude" ? modelName : theme.fg("accent", "π ") + modelName;
   if (style === "native" && ctx.model?.provider) {
     model += " " + dim(`(${ctx.model.provider})`);
@@ -198,12 +198,12 @@ function buildPathLine(
   ctx: ExtensionContext,
   theme: Theme,
   width: number,
-  style: FooterStyle,
+  aliased: boolean,
   quota: string | undefined,
 ): string {
   const path = " ".repeat(MARGIN_L) + formatPath(ctx.cwd ?? process.cwd());
   const available = Math.max(0, width - MARGIN_R);
-  const marker = style === "claude" && available >= 2 ? " π" : "";
+  const marker = aliased && available >= 2 ? " π" : "";
   const left = truncateToWidth(path, available - visibleWidth(marker)) + marker;
   const gap = available - visibleWidth(left) - visibleWidth(quota ?? "");
 
@@ -212,19 +212,6 @@ function buildPathLine(
   }
 
   return theme.fg("dim", left);
-}
-
-/** Línea 2: modelo, perfil, git, contexto, tokens, thinking, coste (space-between). */
-function buildMainLine(
-  pi: ExtensionAPI,
-  ctx: ExtensionContext,
-  theme: Theme,
-  branch: string | null,
-  profile: string | null,
-  width: number,
-  style: FooterStyle,
-): string {
-  return compose(width, buildParts(pi, ctx, theme, branch, profile, style));
 }
 
 export default function footerUI(pi: ExtensionAPI) {
@@ -239,9 +226,10 @@ export default function footerUI(pi: ExtensionAPI) {
         const branch = footerData.getGitBranch();
         try {
           const quota = footerData.getExtensionStatuses().get("sigma-codex-quota");
+          const alias = footerModelAlias(ctx.model, style);
           return [
-            buildPathLine(ctx, theme, width, style, quota),
-            buildMainLine(pi, ctx, theme, branch, profile, width, style),
+            buildPathLine(ctx, theme, width, alias !== undefined, quota),
+            compose(width, buildParts(pi, ctx, theme, branch, profile, style, alias)),
           ];
         } catch {
           return [];
@@ -257,6 +245,21 @@ export default function footerUI(pi: ExtensionAPI) {
     setFooter(ctx, readFooterStyle(stylePath()));
   });
 
+  function applyStyle(ctx: ExtensionContext, choice?: FooterStyle) {
+    try {
+      const path = stylePath();
+      const style = choice ?? readFooterStyle(path);
+      if (choice) {
+        writeFooterStyle(path, style);
+      }
+
+      setFooter(ctx, style);
+      ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
+    } catch {
+      ctx.ui.notify("Could not apply footer style", "error");
+    }
+  }
+
   pi.registerCommand("footer-ui", {
     description: "Apply the saved footer style, or select claude or native",
     handler: async (args, ctx) => {
@@ -268,18 +271,22 @@ export default function footerUI(pi: ExtensionAPI) {
         return;
       }
 
-      try {
-        const path = stylePath();
-        const style = choice || readFooterStyle(path);
-        if (choice) {
-          writeFooterStyle(path, style);
-        }
+      applyStyle(ctx, choice || undefined);
+    },
+  });
 
-        setFooter(ctx, style);
-        ctx.ui.notify(style === "claude" ? "Claude footer style" : "Native footer style", "info");
-      } catch {
-        ctx.ui.notify("Could not apply footer style", "error");
+  pi.registerCommand("claude-mode", {
+    description: "Apply the saved footer style, or turn Claude mode on or off",
+    handler: async (args, ctx) => {
+      if (!ctx.hasUI) return;
+
+      const choice = args.trim();
+      if (choice !== "" && choice !== "on" && choice !== "off") {
+        ctx.ui.notify("Usage: /claude-mode [on|off]", "warning");
+        return;
       }
+
+      applyStyle(ctx, choice === "on" ? "claude" : choice === "off" ? "native" : undefined);
     },
   });
 }

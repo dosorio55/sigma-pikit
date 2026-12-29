@@ -251,14 +251,16 @@ The `◆ <name>` segment shows the current profile when Pi is launched by [pi-pr
 - `/footer-ui native` restores the original model names and saves the style.
 - `/footer-ui` reapplies the saved style without changing the preference.
 
-This replaces `claude-mode`. If you installed it by path, point Pi at
-`agent/extensions/footer-ui/index.ts` instead. Your saved `footer-style` is kept.
+The same extension also supports `/claude-mode on`, `/claude-mode off`, and
+`/claude-mode` (reapply the saved style). If you installed the former `claude-mode`
+extension by path, point Pi at `agent/extensions/footer-ui/index.ts` instead.
+Your saved `footer-style` is kept.
 
 In Claude Mode, standard GPT-6 models use aliases in the footer: Luna → Haiku,
 Terra → Sonnet, and Sol → Opus 5.5. Specialized variants and unrelated models
-keep their real names. Claude Mode puts a muted `π` beside the path and hides the
-provider label. The actual provider and model selection do not change. Herdr's
-icons are controlled separately.
+keep their real names. A muted `π` beside the path marks an active alias, not
+Claude Mode itself. Claude Mode hides the provider label without changing the
+actual model or provider. Herdr's icons are controlled separately.
 
 With `usage` also loaded, the remaining ChatGPT quota appears on the right of
 the project path in either style, when there's room. `footer-ui` does not make
