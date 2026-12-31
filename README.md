@@ -29,10 +29,11 @@ both leaves its tool overrides in place. To try the visual extension on its own:
 pi -ne -e ./agent/extensions/tool-display/index.ts
 ```
 
-A successful `edit` shows added and removed line counts and a side-by-side diff
-when the diff has at least 120 columns of usable width. In narrower panes it uses
-a unified diff. Use Pi's tool expansion shortcut to see the rest. Pending edits
-and errors keep Pi's native rendering. `write` retains Pi's content preview and adds
+A successful `edit` shows a change summary and a syntax-highlighted diff with
+tinted change rows. At 120 columns of usable width it shows `old` and `new` side
+by side with separate line numbers; in narrower panes it uses a unified diff.
+Use Pi's tool expansion shortcut to see the rest. Pending edits and errors keep
+Pi's native rendering. `write` retains Pi's content preview and adds
 a success line with the byte count; it cannot show an overwrite diff because
 Pi does not return the previous contents. The native `read`, `grep`, `find`,
 `ls`, and `bash` previews are unchanged.
