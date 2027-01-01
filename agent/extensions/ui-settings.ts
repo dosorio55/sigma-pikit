@@ -8,6 +8,7 @@ export type FooterStyle = "native" | "claude";
 type UiSettings = {
   footerStyle: FooterStyle;
   toolDisplayEnabled: boolean;
+  toolDisplayAi: boolean;
 };
 
 export function uiSettingsDirectory(agentDir = getAgentDir()): string {
@@ -37,7 +38,7 @@ export function readUiSettings(directory: string): UiSettings {
   const raw = readOptionalFile(join(directory, "sigma-ui.json"));
   if (raw === undefined) {
     const legacy = readOptionalFile(join(directory, "footer-style"));
-    return { footerStyle: legacy?.trim() === "claude" ? "claude" : "native", toolDisplayEnabled: true };
+    return { footerStyle: legacy?.trim() === "claude" ? "claude" : "native", toolDisplayEnabled: true, toolDisplayAi: false };
   }
 
   const data = JSON.parse(raw);
@@ -49,6 +50,7 @@ export function readUiSettings(directory: string): UiSettings {
     ...data,
     footerStyle: data.footerStyle === "claude" ? "claude" : "native",
     toolDisplayEnabled: data.toolDisplayEnabled !== false,
+    toolDisplayAi: data.toolDisplayAi === true,
   };
 }
 

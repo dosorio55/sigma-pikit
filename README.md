@@ -16,7 +16,7 @@ The sum of my pieces, kept separate so I can install and change only what I want
 | `usage` | ChatGPT quota in the footer and full details via `/usage`. | no polling — one quota request at startup and after eligible runs; up to two for `/usage` |
 | `undo-send` | Sends immediately; `Esc` cancels a plain-text turn before reply text or a committed tool call and returns the prompt to the editor. | none — terminal listener only while recovery is available or in progress |
 | `visual-explainer-shiki` | Highlights TypeScript and TSX excerpts before a Visual Explainer render in Pi. | one filtered `tool_call` listener; Shiki loads on demand |
-| `tool-display` | Shows compact, expandable `edit` diffs and confirms `write` results without replacing any tools. | none — one render resolver, invoked by Pi when displaying tool calls |
+| `tool-display` | Shows tool activity captions, compact `edit` diffs, and `write` confirmations without replacing tools. | render resolver and filtered session/tool listeners; no idle processes, timers, watchers, or connections |
 | `undo-clear` | Press `Alt+R` to recover the last draft cleared with `Ctrl+C`. | none — uses the editor's existing input and render cycle |
 
 ### `tool-display`
@@ -35,8 +35,26 @@ by side with separate line numbers; in narrower panes it uses a unified diff.
 Use Pi's tool expansion shortcut to see the rest. Pending edits and errors keep
 Pi's native rendering. `write` retains Pi's content preview and adds
 a success line with the byte count; it cannot show an overwrite diff because
-Pi does not return the previous contents. The native `read`, `grep`, `find`,
-`ls`, and `bash` previews are unchanged.
+Pi does not return the previous contents. Supported read, search, Bash, and
+`codemode` blocks show their caption in a short tab above Pi's tool box.
+Captions describe recognizable operations, not the agent's intent. Pi's native
+command, output, failure styling, and expansion remain available.
+
+Rule-based captions do not call a model. On Pi 1.12+, opt into AI fallback with
+`/sigma-tool-display ai on` and turn it off with `/sigma-tool-display ai off`.
+It uses the configured `openai/gpt-6-luna` login at `low` reasoning. For hard
+shell blocks the request contains only fixed, allowlisted command and code
+terms, not the raw script, arguments, or output. AI captions are skipped in
+`--no-session` mode or while another caption request is in flight. Failed or
+unavailable captions leave the rule-based or native display unchanged.
+
+An `AI` tab spins while its background request is pending, then shows the
+caption and its `≈ $…` API-equivalent estimate when available. The spinner
+stops on completion, cancellation, or timeout and does not run at idle.
+AI captions are saved in the session and reused when reopening it.
+`/sigma-tool-cost` totals recorded caption usage from locally saved sessions
+for the current calendar month, without a network request. It is not a bill
+or a subscription quota reading. Replaying a caption does not add usage.
 
 Use `/sigma-tool-display off` to try Pi's native rendering or another loaded
 renderer on new calls, and `/sigma-tool-display on` to restore Sigma's rendering.

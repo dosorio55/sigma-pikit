@@ -1,7 +1,10 @@
+import { join } from "node:path";
 import type { ExtensionAPI, Theme, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import { readUiSettings, uiSettingsDirectory, updateUiSettings } from "../ui-settings.ts";
+import { dollars, monthlyToolCost } from "./cost.ts";
 import { renderEditDiff } from "./edit-diff.ts";
+import { activityLabels } from "./labels.ts";
 
 type Renderers = Pick<ToolDefinition, "renderShell" | "renderCall" | "renderResult">;
 type Resolver = (name: string, next: () => Renderers | undefined) => Renderers | undefined;
@@ -86,31 +89,58 @@ export default function (pi: ExtensionAPI) {
 
   const settingsDir = uiSettingsDirectory();
   let enabled = true;
+  let ai = false;
   try {
-    enabled = readUiSettings(settingsDir).toolDisplayEnabled;
+    const settings = readUiSettings(settingsDir);
+    enabled = settings.toolDisplayEnabled;
+    ai = settings.toolDisplayAi;
   } catch {
-    // Keep the default if the settings file cannot be read.
+    // Keep the defaults if the settings file cannot be read.
   }
-  host.registerToolRenderer((name, next) => enabled ? resolveRenderer(name, next) : next());
+
+  const labels = activityLabels(pi, () => enabled, () => ai);
+  host.registerToolRenderer((name, next) => enabled ? labels.render(name, resolveRenderer(name, next)) : next());
 
   pi.registerCommand("sigma-tool-display", {
-    description: "Enable or disable Sigma rendering for new tool calls",
+    description: "Toggle Sigma tool display or its optional AI captions",
     async handler(args, ctx) {
       const mode = args.trim();
-      if (mode === "on" || mode === "off") {
+      if (mode && !["on", "off", "ai on", "ai off"].includes(mode)) {
+        ctx.ui.notify("Usage: /sigma-tool-display [on|off|ai on|ai off]", "warning");
+        return;
+      }
+      if (mode) {
+        const change = mode.startsWith("ai ") ? { toolDisplayAi: mode === "ai on" } : { toolDisplayEnabled: mode === "on" };
         try {
-          updateUiSettings(settingsDir, { toolDisplayEnabled: mode === "on" });
-          enabled = mode === "on";
+          updateUiSettings(settingsDir, change);
+          enabled = change.toolDisplayEnabled ?? enabled;
+          ai = change.toolDisplayAi ?? ai;
         } catch {
           ctx.ui.notify("Could not save Sigma tool display in sigma-ui.json; setting unchanged", "error");
           return;
         }
-      } else if (mode !== "") {
-        ctx.ui.notify("Usage: /sigma-tool-display on|off", "warning");
-        return;
+        if (!enabled || !ai) {
+          labels.stop();
+        }
       }
 
-      ctx.ui.notify(`Sigma tool display is ${enabled ? "on" : "off"} for new tool calls.`, "info");
+      ctx.ui.notify(`Sigma tool display is ${enabled ? "on" : "off"} · AI captions ${ai ? "on" : "off"}`, "info");
+    },
+  });
+
+  pi.registerCommand("sigma-tool-cost", {
+    description: "Show estimated AI caption cost for this month",
+    async handler(_args, ctx) {
+      const now = new Date();
+      try {
+        const usage = await monthlyToolCost([join(settingsDir, "sessions"), ctx.sessionManager.getSessionDir()], now);
+        const month = now.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+        const cost = !usage.calls ? "$0.00" : usage.calls === usage.unpriced ? "Cost unavailable" : dollars(usage.cost);
+        const missing = usage.unpriced ? ` · ${usage.unpriced} unpriced` : "";
+        ctx.ui.notify(`${month} so far · ${usage.calls} AI calls · ${usage.tokens.toLocaleString()} tokens · ${cost} API-equivalent${missing}`, "info");
+      } catch (error) {
+        ctx.ui.notify(`Could not read local tool caption usage: ${error instanceof Error ? error.message : String(error)}`, "warning");
+      }
     },
   });
 }
