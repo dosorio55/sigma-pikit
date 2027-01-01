@@ -13,17 +13,17 @@ test("shares UI settings across launches and carries forward the legacy footer s
   writeFileSync(join(instance, "pi-profile.json"), JSON.stringify({ agentDir: base }));
 
   assert.equal(uiSettingsDirectory(base), base);
-  assert.deepEqual(readUiSettings(base), { footerStyle: "native", toolDisplayEnabled: true });
+  assert.deepEqual(readUiSettings(base), { footerStyle: "native", toolDisplayEnabled: true, toolDisplayAi: false });
   writeFileSync(join(base, "footer-style"), "claude\n");
 
   const shared = uiSettingsDirectory(instance);
   assert.equal(shared, base);
   assert.equal(readUiSettings(shared).footerStyle, "claude");
   updateUiSettings(shared, { toolDisplayEnabled: false });
-  assert.deepEqual(readUiSettings(base), { footerStyle: "claude", toolDisplayEnabled: false });
+  assert.deepEqual(readUiSettings(base), { footerStyle: "claude", toolDisplayEnabled: false, toolDisplayAi: false });
 
   updateUiSettings(base, { footerStyle: "native" });
-  assert.deepEqual(readUiSettings(shared), { footerStyle: "native", toolDisplayEnabled: false });
+  assert.deepEqual(readUiSettings(shared), { footerStyle: "native", toolDisplayEnabled: false, toolDisplayAi: false });
   assert.equal(readFileSync(join(base, "footer-style"), "utf8"), "claude\n");
 });
 
